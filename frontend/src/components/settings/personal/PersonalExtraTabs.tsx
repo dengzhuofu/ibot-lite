@@ -18,6 +18,7 @@ import {
   YAxis,
 } from 'recharts';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import {
   api,
   type MemoryItem,
@@ -473,7 +474,7 @@ export function PersonalDirectConnectionsTab({ mode }: { mode: 'models' | 'tools
     setItems(next);
     await api.updateMe({ settings: { [settingKey]: next } });
     await refreshUser();
-    toast.success(isZh ? '已保存' : 'Saved');
+    notifyUpdated(isZh, isZh ? '个人连接已更新' : 'Personal connection updated');
   };
 
   return (

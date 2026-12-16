@@ -19,6 +19,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import { api, type AccessGrant, type KnowledgeDetail } from '@/api/client';
 import { Modal } from '@/components/ui/Modal';
 import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
@@ -272,8 +273,9 @@ export function KnowledgeDetailView({
     }
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveSettings = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!editName.trim()) return;
     try {
       const nextMeta: Record<string, unknown> = { ...(kb.meta || {}) };
       if (editMaxFiles.trim()) nextMeta.max_file_count = parseInt(editMaxFiles, 10);
@@ -297,8 +299,7 @@ export function KnowledgeDetailView({
           : {}),
         meta: nextMeta,
       });
-      toast.success(isZh ? '知识库设置已保存' : 'Knowledge settings saved');
-      setSettingsOpen(false);
+      notifyUpdated(isZh, isZh ? '知识库设置已更新' : 'Knowledge settings updated');
       await onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
@@ -942,6 +943,7 @@ export function KnowledgeDetailView({
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
+              onBlur={() => void handleSaveSettings()}
               className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none focus:border-[#0e385f]"
             />
           </label>
@@ -951,6 +953,7 @@ export function KnowledgeDetailView({
               rows={2}
               value={editDesc}
               onChange={(e) => setEditDesc(e.target.value)}
+              onBlur={() => void handleSaveSettings()}
               className="w-full rounded-xl border border-black/[0.08] bg-gray-50 p-3 text-xs outline-none focus:border-[#0e385f]"
             />
           </label>
@@ -961,6 +964,7 @@ export function KnowledgeDetailView({
                 type="number"
                 value={editChunkSize}
                 onChange={(e) => setEditChunkSize(Number(e.target.value))}
+                onBlur={() => void handleSaveSettings()}
                 className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
               />
             </label>
@@ -970,6 +974,7 @@ export function KnowledgeDetailView({
                 type="number"
                 value={editChunkOverlap}
                 onChange={(e) => setEditChunkOverlap(Number(e.target.value))}
+                onBlur={() => void handleSaveSettings()}
                 className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
               />
             </label>
@@ -979,6 +984,7 @@ export function KnowledgeDetailView({
                 type="number"
                 value={editMaxFiles}
                 onChange={(e) => setEditMaxFiles(e.target.value)}
+                onBlur={() => void handleSaveSettings()}
                 placeholder="Unlimited"
                 className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
               />
@@ -989,6 +995,7 @@ export function KnowledgeDetailView({
                 type="number"
                 value={editMaxSizeMb}
                 onChange={(e) => setEditMaxSizeMb(e.target.value)}
+                onBlur={() => void handleSaveSettings()}
                 placeholder="Unlimited"
                 className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
               />
@@ -1002,6 +1009,7 @@ export function KnowledgeDetailView({
               <input
                 value={editExternalUrl}
                 onChange={(e) => setEditExternalUrl(e.target.value)}
+                onBlur={() => void handleSaveSettings()}
                 placeholder="https://external-kb.company.com/api/query"
                 className="h-8 w-full rounded-lg border border-black/[0.08] bg-white px-3 text-xs outline-none"
               />
@@ -1009,16 +1017,25 @@ export function KnowledgeDetailView({
                 type="password"
                 value={editExternalKey}
                 onChange={(e) => setEditExternalKey(e.target.value)}
+                onBlur={() => void handleSaveSettings()}
                 placeholder="API Key / Bearer Token"
                 className="h-8 w-full rounded-lg border border-black/[0.08] bg-white px-3 text-xs outline-none"
               />
             </div>
           )}
-          <div className="flex justify-end gap-2 pt-2">
-            <SecondaryPillButton type="button" onClick={() => setSettingsOpen(false)}>
-              {isZh ? '取消' : 'Cancel'}
-            </SecondaryPillButton>
-            <PrimaryPillButton type="submit">{isZh ? '保存设置' : 'Save'}</PrimaryPillButton>
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <span className="text-[11px] text-gray-400">
+              {isZh ? '修改后失焦自动保存' : 'Changes auto-save on blur'}
+            </span>
+            <PrimaryPillButton
+              type="button"
+              onClick={async () => {
+                await handleSaveSettings();
+                setSettingsOpen(false);
+              }}
+            >
+              {isZh ? '完成' : 'Done'}
+            </PrimaryPillButton>
           </div>
         </form>
       </Modal>
@@ -1031,7 +1048,7 @@ export function KnowledgeDetailView({
         onChange={async (next: AccessGrant[]) => {
           try {
             await api.updateKnowledgeAccess(kb.id, next);
-            toast.success(isZh ? '权限已保存' : 'Permissions saved');
+            notifyUpdated(isZh, isZh ? '知识库权限已更新' : 'Knowledge permissions updated');
             await onRefresh();
             setAccessOpen(false);
           } catch (err) {

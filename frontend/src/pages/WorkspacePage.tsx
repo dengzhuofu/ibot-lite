@@ -38,6 +38,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import {
   api,
   type AccessGrant,
@@ -443,6 +444,16 @@ export function WorkspacePage() {
     try {
       await api.upsertModel({ ...model, is_active: nextActive });
       await Promise.all([loadAll(), loadWorkspaceMeta()]);
+      notifyUpdated(
+        isZh,
+        nextActive
+          ? isZh
+            ? `已启用「${model.name}」`
+            : `Enabled "${model.name}"`
+          : isZh
+            ? `已停用「${model.name}」`
+            : `Disabled "${model.name}"`
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -1943,6 +1954,16 @@ export function WorkspacePage() {
                             try {
                               await api.updatePrompt(pr.id, { is_active: v });
                               await Promise.all([loadAll(), loadWorkspaceMeta()]);
+                              notifyUpdated(
+                                isZh,
+                                v
+                                  ? isZh
+                                    ? '已启用提示词'
+                                    : 'Prompt enabled'
+                                  : isZh
+                                    ? '已停用提示词'
+                                    : 'Prompt disabled'
+                              );
                             } catch (err) {
                               toast.error(err instanceof Error ? err.message : 'Update failed');
                             }
@@ -2149,8 +2170,22 @@ export function WorkspacePage() {
                             checked={sk.is_active}
                             onChange={async (v) => {
                               if (sk.write_access === false) return;
-                              await api.updateSkill(sk.id, { is_active: v });
-                              await Promise.all([loadAll(), loadWorkspaceMeta()]);
+                              try {
+                                await api.updateSkill(sk.id, { is_active: v });
+                                await Promise.all([loadAll(), loadWorkspaceMeta()]);
+                                notifyUpdated(
+                                  isZh,
+                                  v
+                                    ? isZh
+                                      ? '已启用技能'
+                                      : 'Skill enabled'
+                                    : isZh
+                                      ? '已停用技能'
+                                      : 'Skill disabled'
+                                );
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : 'Update failed');
+                              }
                             }}
                           />
                         </div>
@@ -2327,8 +2362,22 @@ export function WorkspacePage() {
                               <PillSwitch
                                 checked={srv.is_active}
                                 onChange={async (v) => {
-                                  await api.updateMcpServer(srv.id, { is_active: v });
-                                  await loadAll();
+                                  try {
+                                    await api.updateMcpServer(srv.id, { is_active: v });
+                                    await loadAll();
+                                    notifyUpdated(
+                                      isZh,
+                                      v
+                                        ? isZh
+                                          ? '已启用 MCP 服务'
+                                          : 'MCP server enabled'
+                                        : isZh
+                                          ? '已停用 MCP 服务'
+                                          : 'MCP server disabled'
+                                    );
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : 'Update failed');
+                                  }
                                 }}
                               />
                             </div>
@@ -2525,8 +2574,22 @@ export function WorkspacePage() {
                                 checked={tl.is_active}
                                 onChange={async (v) => {
                                   if (tl.write_access === false) return;
-                                  await api.updateTool(tl.id, { is_active: v });
-                                  await loadAll();
+                                  try {
+                                    await api.updateTool(tl.id, { is_active: v });
+                                    await loadAll();
+                                    notifyUpdated(
+                                      isZh,
+                                      v
+                                        ? isZh
+                                          ? '已启用工具'
+                                          : 'Tool enabled'
+                                        : isZh
+                                          ? '已停用工具'
+                                          : 'Tool disabled'
+                                    );
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : 'Update failed');
+                                  }
                                 }}
                               />
                             </div>
@@ -3012,7 +3075,22 @@ export function WorkspacePage() {
 
           <label className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2.5 text-xs dark:bg-white/[0.04]">
             <span>{isZh ? '调用前需要人工审批确认' : 'Require human approval before call'}</span>
-            <PillSwitch checked={mcpRequireApproval} onChange={setMcpRequireApproval} />
+            <PillSwitch
+              checked={mcpRequireApproval}
+              onChange={async (v) => {
+                setMcpRequireApproval(v);
+                if (editingMcp) {
+                  try {
+                    await api.updateMcpServer(editingMcp.id, { require_approval: v });
+                    await loadAll();
+                    notifyUpdated(isZh, isZh ? 'MCP 审批设置已更新' : 'MCP approval setting updated');
+                  } catch (err) {
+                    setMcpRequireApproval(!v);
+                    toast.error(err instanceof Error ? err.message : 'Update failed');
+                  }
+                }
+              }}
+            />
           </label>
 
           {mcpTestResult && (
@@ -3206,30 +3284,30 @@ export function WorkspacePage() {
               if (res.removed_from_groups?.length) {
                 toast.success(
                   isZh
-                    ? `权限已保存。因权限缩小已移出共享分组：${res.removed_from_groups.join('、')}`
-                    : `Saved. Removed from shared groups: ${res.removed_from_groups.join(', ')}`
+                    ? `权限已更新。因权限缩小已移出共享分组：${res.removed_from_groups.join('、')}`
+                    : `Updated. Removed from shared groups: ${res.removed_from_groups.join(', ')}`
                 );
               } else {
-                toast.success(isZh ? '智能体权限已保存' : 'Agent permissions saved');
+                notifyUpdated(isZh, isZh ? '智能体权限已更新' : 'Agent permissions updated');
               }
             } else if (resourceAccessTarget.kind === 'knowledge') {
               await api.updateKnowledgeAccess(resourceAccessTarget.id, grants);
               if (selectedKb?.id === resourceAccessTarget.id) {
                 await openKnowledgeDetail(selectedKb.id);
               }
-              toast.success(isZh ? '知识库权限已保存' : 'Knowledge permissions saved');
+              notifyUpdated(isZh, isZh ? '知识库权限已更新' : 'Knowledge permissions updated');
             } else if (resourceAccessTarget.kind === 'prompt') {
               await api.updatePromptAccess(resourceAccessTarget.id, grants);
-              toast.success(isZh ? '提示词权限已保存' : 'Prompt permissions saved');
+              notifyUpdated(isZh, isZh ? '提示词权限已更新' : 'Prompt permissions updated');
             } else if (resourceAccessTarget.kind === 'skill') {
               await api.updateSkillAccess(resourceAccessTarget.id, grants);
-              toast.success(isZh ? '技能权限已保存' : 'Skill permissions saved');
+              notifyUpdated(isZh, isZh ? '技能权限已更新' : 'Skill permissions updated');
             } else if (resourceAccessTarget.kind === 'tool') {
               await api.updateToolAccess(resourceAccessTarget.id, grants);
-              toast.success(isZh ? '工具权限已保存' : 'Tool permissions saved');
+              notifyUpdated(isZh, isZh ? '工具权限已更新' : 'Tool permissions updated');
             } else if (resourceAccessTarget.kind === 'mcp') {
               await api.updateMcpAccess(resourceAccessTarget.id, grants);
-              toast.success(isZh ? 'MCP 服务权限已保存' : 'MCP permissions saved');
+              notifyUpdated(isZh, isZh ? 'MCP 服务权限已更新' : 'MCP permissions updated');
             }
             await Promise.all([loadAll(), loadWorkspaceMeta()]);
           } catch (err) {

@@ -387,16 +387,22 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   togglePinnedMenuItem: (id) => {
     const curr = get().pinnedMenuItems;
-    const next = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
+    const pinned = !curr.includes(id);
+    const next = pinned ? [...curr, id] : curr.filter((x) => x !== id);
     localStorage.setItem('ibot_pinned_menu_items', JSON.stringify(next));
     set({ pinnedMenuItems: next });
+    const isZh = get().locale === 'zh-CN';
+    notifyUpdated(isZh, pinned ? (isZh ? '已固定到侧边栏' : 'Pinned to sidebar') : isZh ? '已取消侧边栏固定' : 'Unpinned from sidebar');
   },
 
   togglePinnedModel: (id) => {
     const curr = get().pinnedModelIds;
-    const next = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
+    const pinned = !curr.includes(id);
+    const next = pinned ? [...curr, id] : curr.filter((x) => x !== id);
     localStorage.setItem('ibot_pinned_models', JSON.stringify(next));
     set({ pinnedModelIds: next });
+    const isZh = get().locale === 'zh-CN';
+    notifyUpdated(isZh, pinned ? (isZh ? '已置顶模型' : 'Pinned model') : isZh ? '已取消置顶模型' : 'Unpinned model');
   },
 
   openSettings: (tab = 'general') => set({ settingsOpen: true, settingsTab: tab }),

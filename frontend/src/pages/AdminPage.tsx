@@ -776,12 +776,40 @@ export function AdminPage() {
               autoFocus
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
+              onBlur={async () => {
+                if (!editingGroup || !newGroupName.trim()) return;
+                try {
+                  await api.updateGroup(editingGroup.id, {
+                    name: newGroupName.trim(),
+                    description: newGroupDesc.trim(),
+                    permissions: groupPerms,
+                  });
+                  await loadData('users');
+                  notifyUpdated(isZh, isZh ? '分组名称已更新' : 'Group name updated');
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : String(err));
+                }
+              }}
               placeholder={isZh ? '分组名称（如 PD 研发部）' : 'Group Name'}
               className="h-9 w-full rounded-xl bg-gray-100/80 px-3 text-xs outline-none dark:bg-white/[0.06]"
             />
             <input
               value={newGroupDesc}
               onChange={(e) => setNewGroupDesc(e.target.value)}
+              onBlur={async () => {
+                if (!editingGroup || !newGroupName.trim()) return;
+                try {
+                  await api.updateGroup(editingGroup.id, {
+                    name: newGroupName.trim(),
+                    description: newGroupDesc.trim(),
+                    permissions: groupPerms,
+                  });
+                  await loadData('users');
+                  notifyUpdated(isZh, isZh ? '分组描述已更新' : 'Group description updated');
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : String(err));
+                }
+              }}
               placeholder={isZh ? '分组描述' : 'Description'}
               className="h-9 w-full rounded-xl bg-gray-100/80 px-3 text-xs outline-none dark:bg-white/[0.06]"
             />
@@ -807,12 +835,26 @@ export function AdminPage() {
                     <input
                       type="checkbox"
                       checked={Boolean(groupPerms.workspace[k])}
-                      onChange={(e) =>
-                        setGroupPerms((p) => ({
-                          ...p,
-                          workspace: { ...p.workspace, [k]: e.target.checked },
-                        }))
-                      }
+                      onChange={async (e) => {
+                        const nextPerms = {
+                          ...groupPerms,
+                          workspace: { ...groupPerms.workspace, [k]: e.target.checked },
+                        };
+                        setGroupPerms(nextPerms);
+                        if (editingGroup) {
+                          try {
+                            await api.updateGroup(editingGroup.id, {
+                              name: newGroupName.trim() || editingGroup.name,
+                              description: newGroupDesc.trim(),
+                              permissions: nextPerms,
+                            });
+                            await loadData('users');
+                            notifyUpdated(isZh, isZh ? '分组权限已更新' : 'Group permissions updated');
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : String(err));
+                          }
+                        }
+                      }}
                       className="accent-[#0e385f]"
                     />
                     <span>{label}</span>
@@ -840,12 +882,26 @@ export function AdminPage() {
                     <input
                       type="checkbox"
                       checked={Boolean(groupPerms.sharing[k])}
-                      onChange={(e) =>
-                        setGroupPerms((p) => ({
-                          ...p,
-                          sharing: { ...p.sharing, [k]: e.target.checked },
-                        }))
-                      }
+                      onChange={async (e) => {
+                        const nextPerms = {
+                          ...groupPerms,
+                          sharing: { ...groupPerms.sharing, [k]: e.target.checked },
+                        };
+                        setGroupPerms(nextPerms);
+                        if (editingGroup) {
+                          try {
+                            await api.updateGroup(editingGroup.id, {
+                              name: newGroupName.trim() || editingGroup.name,
+                              description: newGroupDesc.trim(),
+                              permissions: nextPerms,
+                            });
+                            await loadData('users');
+                            notifyUpdated(isZh, isZh ? '分组权限已更新' : 'Group permissions updated');
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : String(err));
+                          }
+                        }
+                      }}
                       className="accent-[#0e385f]"
                     />
                     <span>{label}</span>
@@ -870,12 +926,26 @@ export function AdminPage() {
                     <input
                       type="checkbox"
                       checked={Boolean(groupPerms.chat[k])}
-                      onChange={(e) =>
-                        setGroupPerms((p) => ({
-                          ...p,
-                          chat: { ...p.chat, [k]: e.target.checked },
-                        }))
-                      }
+                      onChange={async (e) => {
+                        const nextPerms = {
+                          ...groupPerms,
+                          chat: { ...groupPerms.chat, [k]: e.target.checked },
+                        };
+                        setGroupPerms(nextPerms);
+                        if (editingGroup) {
+                          try {
+                            await api.updateGroup(editingGroup.id, {
+                              name: newGroupName.trim() || editingGroup.name,
+                              description: newGroupDesc.trim(),
+                              permissions: nextPerms,
+                            });
+                            await loadData('users');
+                            notifyUpdated(isZh, isZh ? '分组权限已更新' : 'Group permissions updated');
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : String(err));
+                          }
+                        }
+                      }}
                       className="accent-[#0e385f]"
                     />
                     <span>{label}</span>
@@ -885,13 +955,29 @@ export function AdminPage() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <SecondaryPillButton type="button" onClick={() => setGroupModalOpen(false)}>
-              {isZh ? '取消' : 'Cancel'}
-            </SecondaryPillButton>
-            <PrimaryPillButton type="submit">
-              {editingGroup ? (isZh ? '保存更改' : 'Save Changes') : isZh ? '创建分组' : 'Create Group'}
-            </PrimaryPillButton>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {editingGroup ? (
+              <>
+                <span className="text-[11px] text-gray-400">
+                  {isZh ? '勾选权限即时自动保存' : 'Permission changes auto-save'}
+                </span>
+                <PrimaryPillButton type="button" onClick={() => setGroupModalOpen(false)}>
+                  {isZh ? '完成' : 'Done'}
+                </PrimaryPillButton>
+              </>
+            ) : (
+              <>
+                <span />
+                <div className="flex items-center gap-2">
+                  <SecondaryPillButton type="button" onClick={() => setGroupModalOpen(false)}>
+                    {isZh ? '取消' : 'Cancel'}
+                  </SecondaryPillButton>
+                  <PrimaryPillButton type="submit">
+                    {isZh ? '创建分组' : 'Create Group'}
+                  </PrimaryPillButton>
+                </div>
+              </>
+            )}
           </div>
         </form>
       </Modal>

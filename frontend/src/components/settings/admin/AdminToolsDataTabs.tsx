@@ -9,6 +9,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import { api, type McpServerItem } from '@/api/client';
 import { Modal } from '@/components/ui/Modal';
 import {
@@ -697,8 +698,22 @@ export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
                 <PillSwitch
                   checked={m.is_active}
                   onChange={async (v) => {
-                    await api.updateMcpServer(m.id, { is_active: v });
-                    setMcps(await api.listMcpServers());
+                    try {
+                      await api.updateMcpServer(m.id, { is_active: v });
+                      setMcps(await api.listMcpServers());
+                      notifyUpdated(
+                        isZh,
+                        v
+                          ? isZh
+                            ? `已启用 MCP「${m.name}」`
+                            : `Enabled "${m.name}"`
+                          : isZh
+                            ? `已停用 MCP「${m.name}」`
+                            : `Disabled "${m.name}"`
+                      );
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
+                    }
                   }}
                 />
               </div>

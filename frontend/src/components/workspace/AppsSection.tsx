@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import {
   api,
   type AccessGrant,
@@ -835,8 +836,22 @@ export function AppsSection({
                         <PillSwitch
                           checked={app.is_active}
                           onChange={async (v) => {
-                            await api.updateWebApp(app.id, { is_active: v });
-                            await onRefresh();
+                            try {
+                              await api.updateWebApp(app.id, { is_active: v });
+                              await onRefresh();
+                              notifyUpdated(
+                                isZh,
+                                v
+                                  ? isZh
+                                    ? `已启用 APP「${app.name}」`
+                                    : `Enabled "${app.name}"`
+                                  : isZh
+                                    ? `已停用 APP「${app.name}」`
+                                    : `Disabled "${app.name}"`
+                              );
+                            } catch (err) {
+                              toast.error(err instanceof Error ? err.message : 'Update failed');
+                            }
                           }}
                         />
                       )}
@@ -1130,7 +1145,19 @@ export function AppsSection({
               </label>
               <select
                 value={appGroupId}
-                onChange={(e) => setAppGroupId(e.target.value)}
+                onChange={async (e) => {
+                  const nextGroup = e.target.value;
+                  setAppGroupId(nextGroup);
+                  if (editingApp) {
+                    try {
+                      await api.updateWebApp(editingApp.id, { group_id: nextGroup || null });
+                      await onRefresh();
+                      notifyUpdated(isZh, isZh ? 'APP 分组已更新' : 'APP group updated');
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Update failed');
+                    }
+                  }
+                }}
                 className="h-8 rounded-full bg-gray-100 px-3 text-xs outline-none dark:bg-white/[0.08]"
               >
                 <option value="">{isZh ? '未分组' : 'Ungrouped'}</option>
@@ -1158,7 +1185,22 @@ export function AppsSection({
 
           <div className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-xs dark:bg-white/[0.04]">
             <span>{isZh ? '显示在侧边栏' : 'Show in sidebar'}</span>
-            <PillSwitch checked={appShowSidebar} onChange={setAppShowSidebar} />
+            <PillSwitch
+              checked={appShowSidebar}
+              onChange={async (v) => {
+                setAppShowSidebar(v);
+                if (editingApp) {
+                  try {
+                    await api.updateWebApp(editingApp.id, { show_in_sidebar: v });
+                    await onRefresh();
+                    notifyUpdated(isZh, isZh ? '侧边栏显示已更新' : 'Sidebar visibility updated');
+                  } catch (err) {
+                    setAppShowSidebar(!v);
+                    toast.error(err instanceof Error ? err.message : 'Update failed');
+                  }
+                }
+              }}
+            />
           </div>
 
           <div className="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 text-xs dark:bg-white/[0.04]">
@@ -1213,17 +1255,17 @@ export function AppsSection({
           try {
             if (accessTarget.kind === 'group') {
               await api.updateWebAppGroupAccess(accessTarget.id, grants);
-              toast.success(isZh ? '分组权限已保存' : 'Group permissions saved');
+              notifyUpdated(isZh, isZh ? '分组权限已更新' : 'Group permissions updated');
             } else {
               const res = await api.updateWebAppAccess(accessTarget.id, grants);
               if (res.removed_from_groups?.length) {
                 toast.success(
                   isZh
-                    ? `已保存。因权限范围缩小，已移出共享分组：${res.removed_from_groups.join('、')}`
-                    : `Saved. Removed from shared groups: ${res.removed_from_groups.join(', ')}`
+                    ? `已更新。因权限范围缩小，已移出共享分组：${res.removed_from_groups.join('、')}`
+                    : `Updated. Removed from shared groups: ${res.removed_from_groups.join(', ')}`
                 );
               } else {
-                toast.success(isZh ? 'APP 权限已保存' : 'APP permissions saved');
+                notifyUpdated(isZh, isZh ? 'APP 权限已更新' : 'APP permissions updated');
               }
             }
             await onRefresh();

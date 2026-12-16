@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import {
   api,
   type ModelConnectionItem,
@@ -200,16 +201,30 @@ export function AdminConnectionsTab() {
                 <PillSwitch
                   checked={c.is_active}
                   onChange={async (active) => {
-                    await api.updateConnection(c.id, {
-                      name: c.name,
-                      base_url: c.base_url,
-                      provider_type: c.provider_type,
-                      extra_headers: c.extra_headers,
-                      config: c.config,
-                      is_active: active,
-                    });
-                    await load();
-                    await loadWorkspaceMeta();
+                    try {
+                      await api.updateConnection(c.id, {
+                        name: c.name,
+                        base_url: c.base_url,
+                        provider_type: c.provider_type,
+                        extra_headers: c.extra_headers,
+                        config: c.config,
+                        is_active: active,
+                      });
+                      await load();
+                      await loadWorkspaceMeta();
+                      notifyUpdated(
+                        isZh,
+                        active
+                          ? isZh
+                            ? `已启用连接「${c.name}」`
+                            : `Enabled "${c.name}"`
+                          : isZh
+                            ? `已停用连接「${c.name}」`
+                            : `Disabled "${c.name}"`
+                      );
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
+                    }
                   }}
                 />
                 <SecondaryPillButton
@@ -444,7 +459,7 @@ export function AdminModelsTab({ section, onChange }: AdminSectionProps) {
     setModels(next);
     await api.reorderModels(next.map((m) => m.id));
     await loadWorkspaceMeta();
-    toast.success(isZh ? '模型顺序已保存' : 'Model order saved');
+    notifyUpdated(isZh, isZh ? '模型顺序已更新' : 'Model order updated');
   };
 
   const toggleInList = (field: 'default_models' | 'default_pinned_models', id: string) => {
@@ -610,9 +625,23 @@ export function AdminModelsTab({ section, onChange }: AdminSectionProps) {
                 <PillSwitch
                   checked={m.is_active}
                   onChange={async (active) => {
-                    await api.upsertModel({ ...m, is_active: active });
-                    await load();
-                    await loadWorkspaceMeta();
+                    try {
+                      await api.upsertModel({ ...m, is_active: active });
+                      await load();
+                      await loadWorkspaceMeta();
+                      notifyUpdated(
+                        isZh,
+                        active
+                          ? isZh
+                            ? `已启用模型「${m.name}」`
+                            : `Enabled "${m.name}"`
+                          : isZh
+                            ? `已停用模型「${m.name}」`
+                            : `Disabled "${m.name}"`
+                      );
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
+                    }
                   }}
                 />
               </div>

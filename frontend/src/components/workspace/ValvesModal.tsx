@@ -3,6 +3,7 @@ import { Loader2, Sliders, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type ValvesSpec } from '@/api/client';
 import { PillSwitch } from '@/components/ui/SettingPrimitives';
+import { notifyUpdated } from '@/utils/notify';
 
 interface ValvesModalProps {
   open: boolean;
@@ -23,6 +24,7 @@ export function ValvesModal({
 }: ValvesModalProps) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [spec, setSpec] = useState<ValvesSpec | null>(null);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [rawJsonMode, setRawJsonMode] = useState(false);
@@ -31,6 +33,7 @@ export function ValvesModal({
   useEffect(() => {
     if (!open || !toolId) return;
     setLoading(true);
+    setSaveState('idle');
     api
       .getToolValvesSpec(toolId)
       .then((res) => {
@@ -58,19 +61,31 @@ export function ValvesModal({
 
   if (!open || !toolId) return null;
 
-  const handleSave = async () => {
+  const persistValves = async (payload: Record<string, unknown>) => {
+    setSaveState('saving');
+    try {
+      await api.updateToolValves(toolId, payload);
+      setSaveState('saved');
+      notifyUpdated(isZh, isZh ? 'Valves 参数已更新' : 'Valves updated');
+      onSaved?.();
+      window.setTimeout(() => {
+        setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+      }, 1800);
+    } catch (err) {
+      setSaveState('idle');
+      toast.error(err instanceof Error ? err.message : 'Save failed');
+    }
+  };
+
+  const handleSaveRawJson = async () => {
     setSaving(true);
     try {
-      let payload = values;
-      if (rawJsonMode) {
-        payload = JSON.parse(rawJson || '{}');
-      }
-      await api.updateToolValves(toolId, payload);
-      toast.success(isZh ? 'Valves 参数已保存' : 'Valves updated');
-      onSaved?.();
+      const payload = JSON.parse(rawJson || '{}') as Record<string, unknown>;
+      setValues(payload);
+      await persistValves(payload);
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Save failed');
+      toast.error(err instanceof Error ? err.message : 'Invalid JSON');
     } finally {
       setSaving(false);
     }
@@ -124,7 +139,11 @@ export function ValvesModal({
                       {type === 'boolean' && (
                         <PillSwitch
                           checked={Boolean(val)}
-                          onChange={(checked) => setValues((prev) => ({ ...prev, [key]: checked }))}
+                          onChange={(checked) => {
+                            const next = { ...values, [key]: checked };
+                            setValues(next);
+                            void persistValves(next);
+                          }}
                         />
                       )}
                     </div>
@@ -134,7 +153,11 @@ export function ValvesModal({
                     {type === 'boolean' ? null : prop.enum && prop.enum.length > 0 ? (
                       <select
                         value={String(val ?? '')}
-                        onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
+                        onChange={(e) => {
+                          const next = { ...values, [key]: e.target.value };
+                          setValues(next);
+                          void persistValves(next);
+                        }}
                         className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs text-gray-800 outline-none focus:border-[#0e385f]"
                       >
                         {prop.enum.map((opt) => (
@@ -154,6 +177,7 @@ export function ValvesModal({
                             [key]: e.target.value === '' ? null : Number(e.target.value),
                           }))
                         }
+                        onBlur={() => void persistValves(values)}
                         className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs text-gray-800 outline-none focus:border-[#0e385f]"
                       />
                     ) : (
@@ -174,6 +198,7 @@ export function ValvesModal({
                                 : e.target.value,
                           }))
                         }
+                        onBlur={() => void persistValves(values)}
                         placeholder={prop.default !== undefined ? String(prop.default) : ''}
                         className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs text-gray-800 outline-none focus:border-[#0e385f]"
                       />
@@ -223,21 +248,50 @@ export function ValvesModal({
             <span />
           )}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-8 rounded-full px-3.5 text-xs font-medium text-gray-600 hover:bg-black/[0.05]"
-            >
-              {isZh ? '取消' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              disabled={saving || loading}
-              onClick={handleSave}
-              className="h-8 rounded-full bg-[#0e385f] px-4 text-xs font-medium text-white hover:bg-[#0a2c4b] disabled:opacity-50"
-            >
-              {saving ? (isZh ? '保存中...' : 'Saving...') : isZh ? '保存' : 'Save'}
-            </button>
+            {saveState !== 'idle' && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  saveState === 'saving'
+                    ? 'bg-black/[0.04] text-gray-500 dark:bg-white/[0.06] dark:text-gray-400'
+                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {saveState === 'saving'
+                  ? isZh
+                    ? '保存中...'
+                    : 'Saving...'
+                  : isZh
+                    ? '✓ 已自动保存'
+                    : '✓ Saved'}
+              </span>
+            )}
+            {rawJsonMode ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-8 rounded-full px-3.5 text-xs font-medium text-gray-600 hover:bg-black/[0.05]"
+                >
+                  {isZh ? '取消' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || loading}
+                  onClick={handleSaveRawJson}
+                  className="h-8 rounded-full bg-[#0e385f] px-4 text-xs font-medium text-white hover:bg-[#0a2c4b] disabled:opacity-50"
+                >
+                  {saving ? (isZh ? '保存中...' : 'Saving...') : isZh ? '保存 JSON' : 'Save JSON'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-8 rounded-full bg-[#0e385f] px-4 text-xs font-medium text-white hover:bg-[#0a2c4b]"
+              >
+                {isZh ? '完成' : 'Done'}
+              </button>
+            )}
           </div>
         </div>
       </div>
