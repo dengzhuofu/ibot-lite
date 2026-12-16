@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
+import { notifyUpdated } from '@/utils/notify';
 import {
   PillSelect,
   PillSwitch,
@@ -158,6 +159,7 @@ export function PersonalGeneralTab() {
       });
       await refreshUser();
       setSaveState('saved');
+      notifyUpdated(isZh, isZh ? '推理参数已更新' : 'Settings updated');
       window.setTimeout(() => {
         setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
       }, 1800);

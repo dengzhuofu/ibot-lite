@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { History, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type AutomationItem, type AutomationRunItem } from '@/api/client';
+import { notifyUpdated } from '@/utils/notify';
 import { Modal } from '@/components/ui/Modal';
 import {
   PillSelect,
@@ -152,6 +153,16 @@ export function AutomationsPage() {
                         );
                         try {
                           await api.updateAutomation(a.id, { is_active: nextActive });
+                          notifyUpdated(
+                            isZh,
+                            nextActive
+                              ? isZh
+                                ? '已启用自动化任务'
+                                : 'Automation enabled'
+                              : isZh
+                                ? '已停用自动化任务'
+                                : 'Automation paused'
+                          );
                         } catch (err) {
                           setItems((prev) =>
                             prev.map((x) => (x.id === a.id ? { ...x, is_active: !nextActive } : x))

@@ -22,6 +22,7 @@ import {
   YAxis,
 } from 'recharts';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import {
   api,
   type AnalyticsOverview,
@@ -469,7 +470,7 @@ export function AdminPage() {
                           try {
                             const updated = await api.updateUser(u.id, { role });
                             setUsers((p) => p.map((x) => (x.id === u.id ? updated : x)));
-                            toast.success('Role updated');
+                            notifyUpdated(isZh, isZh ? '用户角色已更新' : 'Role updated');
                           } catch (err) {
                             toast.error(err instanceof Error ? err.message : String(err));
                           }
@@ -617,7 +618,7 @@ export function AdminPage() {
                     try {
                       await api.updateTerms(next);
                       await refreshUser();
-                      toast.success(isZh ? '已自动保存' : 'Saved');
+                      notifyUpdated(isZh, isZh ? 'AI 使用须知已更新' : 'AI Terms updated');
                     } catch (err) {
                       toast.error(err instanceof Error ? err.message : String(err));
                     }
@@ -633,7 +634,7 @@ export function AdminPage() {
                     try {
                       await api.updateTerms(terms);
                       await refreshUser();
-                      toast.success(isZh ? '已自动保存' : 'Saved');
+                      notifyUpdated(isZh, isZh ? 'AI 使用须知已更新' : 'AI Terms updated');
                     } catch (err) {
                       toast.error(err instanceof Error ? err.message : String(err));
                     }
@@ -653,7 +654,7 @@ export function AdminPage() {
                     try {
                       await api.updateTerms(terms);
                       await refreshUser();
-                      toast.success(isZh ? '已自动保存' : 'Saved');
+                      notifyUpdated(isZh, isZh ? 'AI 使用须知已更新' : 'AI Terms updated');
                     } catch (err) {
                       toast.error(err instanceof Error ? err.message : String(err));
                     }

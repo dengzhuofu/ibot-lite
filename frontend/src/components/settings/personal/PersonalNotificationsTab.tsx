@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bell, Play, Plus, Send, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
+import { notifyUpdated } from '@/utils/notify';
 import {
   PillSelect,
   PillSwitch,
@@ -114,7 +115,7 @@ export function PersonalNotificationsTab() {
         },
       });
       await refreshUser();
-      toast.success(isZh ? '通知配置已保存' : 'Notification settings saved');
+      notifyUpdated(isZh, isZh ? '通知配置已更新' : 'Notification settings updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {

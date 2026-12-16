@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type NoteItem } from '@/api/client';
+import { notifyUpdated } from '@/utils/notify';
 import { MarkdownContent } from '@/components/chat/MarkdownContent';
 import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { useAuthStore } from '@/stores/auth';
@@ -70,6 +71,7 @@ export function NotesPage() {
         setSelectedNote((cur) => (cur && cur.id === updated.id ? updated : cur));
         setNotes((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
         setSaveState('saved');
+        notifyUpdated(isZh, isZh ? '笔记已自动保存' : 'Note saved');
         if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
         savedBadgeTimerRef.current = window.setTimeout(() => {
           setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
@@ -79,7 +81,7 @@ export function NotesPage() {
         toast.error(err instanceof Error ? err.message : String(err));
       }
     },
-    []
+    [isZh]
   );
 
   const scheduleAutoSave = useCallback(

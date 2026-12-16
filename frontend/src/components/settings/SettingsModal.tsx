@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight, Loader2, Search, User as UserIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
+import { notifyUpdated } from '@/utils/notify';
 import { InterfaceSettingsPanel } from '@/components/settings/personal/InterfaceSettingsPanel';
 import { PersonalGeneralTab } from '@/components/settings/personal/PersonalGeneralTab';
 import { PersonalAccountTab } from '@/components/settings/personal/PersonalAccountTab';
@@ -99,6 +100,7 @@ export function SettingsModal() {
         setSysSettings((prev) => ({ ...prev, [section]: updated }));
         await refreshUser();
         setSaveStatus('saved');
+        notifyUpdated(isZh, isZh ? '设置已更新' : 'Settings updated');
         if (savedHideTimerRef.current) clearTimeout(savedHideTimerRef.current);
         savedHideTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2200);
       } catch (err) {
@@ -108,7 +110,7 @@ export function SettingsModal() {
         setBusy(false);
       }
     },
-    [refreshUser]
+    [refreshUser, isZh]
   );
 
   const flushPendingSaves = useCallback(() => {

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
+import { notifyUpdated } from '@/utils/notify';
 import {
   PillSelect,
   PrimaryPillButton,
@@ -155,6 +156,7 @@ export function PersonalAccountTab() {
       });
       await refreshUser();
       setProfileSaveState('saved');
+      notifyUpdated(isZh, isZh ? '个人资料已更新' : 'Profile updated');
       window.setTimeout(() => {
         setProfileSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
       }, 1800);

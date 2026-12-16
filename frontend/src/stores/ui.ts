@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { api } from '@/api/client';
 import { translate, type Locale } from '@/i18n';
+import { notifyUpdated } from '@/utils/notify';
 
 export type ThemeMode = 'system' | 'light' | 'sidebar-navy' | 'dark' | 'oled-dark' | 'retro-terminal';
 
@@ -263,14 +264,22 @@ export const useUiStore = create<UiState>((set, get) => ({
     localStorage.setItem('ibot_theme', theme);
     applyThemeToDocument(theme);
     set({ theme });
-    if (sync) syncSettingsToBackend({ theme });
+    if (sync) {
+      syncSettingsToBackend({ theme });
+      const isZh = get().locale === 'zh-CN';
+      notifyUpdated(isZh, isZh ? '主题已更新' : 'Theme updated');
+    }
   },
 
   setLocale: (locale, sync = true) => {
     localStorage.setItem('ibot_locale', locale);
     document.documentElement.lang = locale;
     set({ locale });
-    if (sync) syncSettingsToBackend({ locale });
+    if (sync) {
+      syncSettingsToBackend({ locale });
+      const isZh = locale === 'zh-CN';
+      notifyUpdated(isZh, isZh ? '语言已切换为简体中文' : 'Language updated to English');
+    }
   },
 
   setTextScale: (scale, sync = true) => {
@@ -278,14 +287,22 @@ export const useUiStore = create<UiState>((set, get) => ({
     localStorage.setItem('ibot_text_scale', String(clamped));
     applyScaleToDocument(clamped);
     set({ textScale: clamped });
-    if (sync) syncSettingsToBackend({ textScale: clamped });
+    if (sync) {
+      syncSettingsToBackend({ textScale: clamped });
+      const isZh = get().locale === 'zh-CN';
+      notifyUpdated(isZh, isZh ? `字号缩放已更新 (${Math.round(clamped * 100)}%)` : `Text scale updated (${Math.round(clamped * 100)}%)`);
+    }
   },
 
   setFontFamily: (font, sync = true) => {
     localStorage.setItem('ibot_font_family', font);
     applyFontToDocument(font);
     set({ fontFamily: font });
-    if (sync) syncSettingsToBackend({ fontFamily: font });
+    if (sync) {
+      syncSettingsToBackend({ fontFamily: font });
+      const isZh = get().locale === 'zh-CN';
+      notifyUpdated(isZh, isZh ? '字体已更新' : 'Font updated');
+    }
   },
 
   setSidebarOpen: (open) => {
@@ -330,6 +347,8 @@ export const useUiStore = create<UiState>((set, get) => ({
     });
     if (sync) {
       syncSettingsToBackend({ ui: merged });
+      const isZh = get().locale === 'zh-CN';
+      notifyUpdated(isZh, isZh ? '界面偏好已更新' : 'Interface preference updated');
     }
   },
 

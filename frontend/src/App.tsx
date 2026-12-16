@@ -13,6 +13,7 @@ import { NotesPage } from '@/pages/NotesPage';
 import { SharedChatPage } from '@/pages/SharedChatPage';
 import { WorkspacePage } from '@/pages/WorkspacePage';
 import { useAuthStore } from '@/stores/auth';
+import { useUiStore } from '@/stores/ui';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading, initialized } = useAuthStore();
@@ -58,14 +59,30 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
 
 export function App() {
   const bootstrap = useAuthStore((s) => s.bootstrap);
+  const theme = useUiStore((s) => s.theme);
 
   useEffect(() => {
     bootstrap();
   }, [bootstrap]);
 
+  const sonnerTheme: 'light' | 'dark' | 'system' =
+    theme === 'system'
+      ? 'system'
+      : theme === 'dark' || theme === 'oled-dark' || theme === 'retro-terminal'
+        ? 'dark'
+        : 'light';
+
   return (
     <BrowserRouter>
-      <Toaster position="top-right" richColors />
+      <Toaster
+        position="top-right"
+        theme={sonnerTheme}
+        offset={{ top: 14, right: 16 }}
+        toastOptions={{
+          className: 'ibot-toast',
+          duration: 2400,
+        }}
+      />
       <Routes>
         <Route path="/auth" element={<AuthPage allowPasswordLogin={false} />} />
         <Route path="/auth/test-login" element={<AuthPage allowPasswordLogin={true} />} />
