@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, Sliders, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type ValvesSpec } from '@/api/client';
-import { PillSwitch } from '@/components/ui/SettingPrimitives';
+import { PillSelect, PillSwitch } from '@/components/ui/SettingPrimitives';
 import { notifyUpdated } from '@/utils/notify';
 
 interface ValvesModalProps {
@@ -151,21 +151,16 @@ export function ValvesModal({
                       <p className="text-[11px] text-gray-400">{prop.description}</p>
                     )}
                     {type === 'boolean' ? null : prop.enum && prop.enum.length > 0 ? (
-                      <select
+                      <PillSelect
+                        variant="field"
                         value={String(val ?? '')}
-                        onChange={(e) => {
-                          const next = { ...values, [key]: e.target.value };
+                        onChange={(v) => {
+                          const next = { ...values, [key]: v };
                           setValues(next);
                           void persistValves(next);
                         }}
-                        className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs text-gray-800 outline-none focus:border-[#0e385f]"
-                      >
-                        {prop.enum.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
+                        options={prop.enum.map((opt) => ({ value: opt, label: opt }))}
+                      />
                     ) : type === 'integer' || type === 'number' ? (
                       <input
                         type="number"
@@ -178,7 +173,7 @@ export function ValvesModal({
                           }))
                         }
                         onBlur={() => void persistValves(values)}
-                        className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs text-gray-800 outline-none focus:border-[#0e385f]"
+                        className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs text-gray-800 outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06] dark:text-gray-100"
                       />
                     ) : (
                       <input
@@ -200,7 +195,7 @@ export function ValvesModal({
                         }
                         onBlur={() => void persistValves(values)}
                         placeholder={prop.default !== undefined ? String(prop.default) : ''}
-                        className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs text-gray-800 outline-none focus:border-[#0e385f]"
+                        className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs text-gray-800 outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06] dark:text-gray-100"
                       />
                     )}
                   </div>

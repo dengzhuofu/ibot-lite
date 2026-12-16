@@ -33,6 +33,7 @@ import {
 } from '@/api/client';
 import { Modal } from '@/components/ui/Modal';
 import {
+  PillSelect,
   PillSwitch,
   PrimaryPillButton,
   SecondaryPillButton,
@@ -1143,10 +1144,10 @@ export function AppsSection({
               <label className="text-xs font-medium text-gray-700 dark:text-gray-300">
                 {isZh ? 'APP 分组' : 'APP Group'}
               </label>
-              <select
+              <PillSelect
+                variant="pill"
                 value={appGroupId}
-                onChange={async (e) => {
-                  const nextGroup = e.target.value;
+                onChange={async (nextGroup) => {
                   setAppGroupId(nextGroup);
                   if (editingApp) {
                     try {
@@ -1158,15 +1159,11 @@ export function AppsSection({
                     }
                   }
                 }}
-                className="h-8 rounded-full bg-gray-100 px-3 text-xs outline-none dark:bg-white/[0.08]"
-              >
-                <option value="">{isZh ? '未分组' : 'Ungrouped'}</option>
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: isZh ? '未分组' : 'Ungrouped' },
+                  ...groups.map((g) => ({ value: g.id, label: g.name })),
+                ]}
+              />
             </div>
           )}
 

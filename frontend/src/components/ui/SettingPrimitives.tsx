@@ -100,33 +100,47 @@ export function PillSelect({
   value,
   options,
   onChange,
+  disabled = false,
+  placeholder,
+  variant = 'pill',
+  className = '',
 }: {
   value: string;
   options: SelectOption[];
   onChange: (val: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  variant?: 'pill' | 'field' | 'compact';
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; flipUp: boolean }>({
+  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; maxWidth: number; flipUp: boolean }>({
     top: 0,
     left: 0,
     minWidth: 160,
+    maxWidth: 360,
     flipUp: false,
   });
 
-  const selected = options.find((o) => o.value === value) ?? options[0];
+  const selected = options.find((o) => o.value === value);
+  const displayLabel = selected?.label ?? placeholder ?? options[0]?.label ?? '';
 
   useEffect(() => {
     if (!open) return;
     const rect = triggerRef.current?.getBoundingClientRect();
     if (rect) {
       const spaceBelow = window.innerHeight - rect.bottom;
-      const flipUp = spaceBelow < 220 && rect.top > spaceBelow;
+      const flipUp = spaceBelow < 240 && rect.top > spaceBelow;
+      const desiredMin = Math.max(rect.width, variant === 'compact' ? 110 : 190);
+      const maxWidth = Math.min(420, window.innerWidth - 24);
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - Math.min(desiredMin, maxWidth) - 12));
       setPos({
         top: flipUp ? rect.top - 6 : rect.bottom + 6,
-        left: Math.min(rect.left, window.innerWidth - Math.max(rect.width, 200) - 12),
-        minWidth: Math.max(rect.width, 190),
+        left,
+        minWidth: Math.min(desiredMin, maxWidth),
+        maxWidth,
         flipUp,
       });
     }
@@ -149,20 +163,32 @@ export function PillSelect({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, variant]);
+
+  const triggerClasses =
+    variant === 'field'
+      ? 'flex h-9 w-full items-center justify-between gap-2 rounded-xl bg-black/[0.04] px-3 text-xs font-normal text-gray-800 transition hover:bg-black/[0.065] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.06] dark:text-gray-100 dark:hover:bg-white/[0.1]'
+      : variant === 'compact'
+        ? 'inline-flex h-7 items-center gap-1.5 rounded-full bg-black/[0.05] px-2.5 text-[11.5px] font-normal text-gray-700 transition hover:bg-black/[0.085] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.08] dark:text-gray-200 dark:hover:bg-white/[0.12]'
+        : 'inline-flex h-8 items-center gap-2 rounded-full bg-black/[0.05] px-3.5 text-[13px] font-normal text-gray-800 transition hover:bg-black/[0.08] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.08] dark:text-gray-100 dark:hover:bg-white/[0.12]';
 
   return (
     <>
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-8 items-center gap-2 rounded-full bg-black/[0.05] px-3.5 text-[13px] font-normal text-gray-800 transition hover:bg-black/[0.08] dark:bg-white/[0.08] dark:text-gray-100 dark:hover:bg-white/[0.12]"
+        onClick={() => !disabled && setOpen((o) => !o)}
+        className={`${triggerClasses} ${className}`}
       >
-        <span className="truncate">{selected?.label}</span>
-        <ChevronDown className="size-3.5 opacity-60 shrink-0" />
+        <span className={`truncate ${!selected && placeholder ? 'text-gray-400' : ''}`}>
+          {displayLabel}
+        </span>
+        <ChevronDown
+          className={`size-3.5 shrink-0 opacity-55 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+        />
       </button>
 
       {open &&
@@ -175,10 +201,11 @@ export function PillSelect({
               top: pos.top,
               left: pos.left,
               minWidth: pos.minWidth,
+              maxWidth: pos.maxWidth,
               transform: pos.flipUp ? 'translateY(-100%)' : undefined,
-              zIndex: 9999,
+              zIndex: 10050,
             }}
-            className="rounded-2xl border border-black/[0.06] bg-white p-1.5 shadow-[0_16px_40px_-8px_rgba(14,56,95,0.18)] dark:border-white/[0.08] dark:bg-[#232327]"
+            className="max-h-64 overflow-y-auto rounded-2xl border border-black/[0.06] bg-white p-1.5 shadow-[0_16px_40px_-8px_rgba(14,56,95,0.18)] dark:border-white/[0.08] dark:bg-[#232327]"
           >
             {options.map((opt) => {
               const isSelected = opt.value === value;
@@ -199,7 +226,7 @@ export function PillSelect({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="font-normal">{opt.label}</div>
+                    <div className="truncate font-normal">{opt.label}</div>
                     {opt.description && (
                       <div className="text-[11px] text-gray-500 dark:text-gray-400">
                         {opt.description}

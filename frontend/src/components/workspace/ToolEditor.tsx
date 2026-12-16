@@ -13,7 +13,7 @@ import {
   type ResourceVersionItem,
   type ToolItem,
 } from '@/api/client';
-import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
+import { PillSelect, PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { LanguageModeSelect } from './LanguageModeSelect';
@@ -361,24 +361,22 @@ export function ToolEditor({
                 <X className="size-3.5" />
               </button>
             </div>
-            <label className="mb-2 block space-y-1 text-xs">
-              <span className="text-gray-500">{isZh ? '方法名' : 'Method'}</span>
-              <select
+            <div className="mb-2.5 space-y-1 text-xs">
+              <span className="block text-gray-500">{isZh ? '方法名' : 'Method'}</span>
+              <PillSelect
+                variant="field"
                 value={testMethod}
-                onChange={(e) => setTestMethod(e.target.value)}
-                className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-2.5 text-xs outline-none"
-              >
-                {(initialTool?.specs || []).length === 0 ? (
-                  <option value="">{isZh ? '请先保存以解析方法' : 'Save first to parse specs'}</option>
-                ) : (
-                  (initialTool?.specs || []).map((sp) => (
-                    <option key={sp.name} value={sp.name}>
-                      {sp.name}({sp.parameters.join(', ')})
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
+                onChange={setTestMethod}
+                options={
+                  (initialTool?.specs || []).length === 0
+                    ? [{ value: '', label: isZh ? '请先保存以解析方法' : 'Save first to parse specs' }]
+                    : (initialTool?.specs || []).map((sp) => ({
+                        value: sp.name,
+                        label: `${sp.name}(${sp.parameters.join(', ')})`,
+                      }))
+                }
+              />
+            </div>
             <label className="mb-2 block space-y-1 text-xs">
               <span className="text-gray-500">{isZh ? 'JSON 参数' : 'Arguments (JSON)'}</span>
               <textarea

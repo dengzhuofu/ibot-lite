@@ -7,7 +7,7 @@ import {
   type DirectoryUserItem,
 } from '@/api/client';
 import { Modal } from '@/components/ui/Modal';
-import { PillSwitch, PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
+import { PillSelect, PillSwitch, PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { getAccessSummary } from './VisibilityBadge';
 
 interface AccessControlPanelProps {
@@ -400,20 +400,21 @@ export function AccessControlPanel({
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {allowWriteRole ? (
-                      <select
+                      <PillSelect
+                        variant="compact"
                         value={p.canWrite ? 'write' : 'read'}
-                        onChange={(e) =>
+                        onChange={(v) =>
                           setPrincipalRole(
                             p.principal_type,
                             p.principal_id,
-                            e.target.value as 'read' | 'write'
+                            v as 'read' | 'write'
                           )
                         }
-                        className="h-7 rounded-lg bg-white px-2 text-[11px] outline-none ring-1 ring-black/[0.08] dark:bg-gray-900 dark:ring-white/[0.1]"
-                      >
-                        <option value="read">{readLabel || (isZh ? '仅查看' : 'Read')}</option>
-                        <option value="write">{isZh ? '可编辑' : 'Write'}</option>
-                      </select>
+                        options={[
+                          { value: 'read', label: readLabel || (isZh ? '仅查看' : 'Read') },
+                          { value: 'write', label: isZh ? '可编辑' : 'Write' },
+                        ]}
+                      />
                     ) : (
                       <span className="rounded-lg bg-black/[0.04] px-2 py-0.5 text-[11px] text-gray-500 dark:bg-white/[0.06]">
                         {readLabel || (isZh ? '可使用' : 'Read')}

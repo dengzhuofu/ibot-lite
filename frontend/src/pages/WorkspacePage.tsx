@@ -56,6 +56,7 @@ import {
 } from '@/api/client';
 import { Modal } from '@/components/ui/Modal';
 import {
+  PillSelect,
   PillSwitch,
   PrimaryPillButton,
   SecondaryPillButton,
@@ -2815,16 +2816,17 @@ export function WorkspacePage() {
                   <label className="mb-1 block text-[11px] text-gray-500">
                     {isZh ? '向量数据库引擎（保留 4 种企业后端）' : 'Vector Database Backend'}
                   </label>
-                  <select
+                  <PillSelect
+                    variant="field"
                     value={kbVectorDb}
-                    onChange={(e) => setKbVectorDb(e.target.value as typeof kbVectorDb)}
-                    className="h-9 w-full rounded-xl bg-white px-3 text-xs outline-none dark:bg-gray-900"
-                  >
-                    <option value="pgvector">PostgreSQL pgvector (Default)</option>
-                    <option value="chroma">ChromaDB</option>
-                    <option value="milvus">Milvus</option>
-                    <option value="qdrant">Qdrant</option>
-                  </select>
+                    onChange={(v) => setKbVectorDb(v as typeof kbVectorDb)}
+                    options={[
+                      { value: 'pgvector', label: 'PostgreSQL pgvector (Default)' },
+                      { value: 'chroma', label: 'ChromaDB' },
+                      { value: 'milvus', label: 'Milvus' },
+                      { value: 'qdrant', label: 'Qdrant' },
+                    ]}
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -2990,16 +2992,17 @@ export function WorkspacePage() {
               <label className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">
                 {isZh ? '鉴权方式' : 'Auth Type'}
               </label>
-              <select
+              <PillSelect
+                variant="field"
                 value={mcpAuthType}
-                onChange={(e) => setMcpAuthType(e.target.value as typeof mcpAuthType)}
-                className="h-9 w-full rounded-xl bg-gray-100/80 px-3 text-xs outline-none dark:bg-white/[0.06]"
-              >
-                <option value="bearer">Bearer Token</option>
-                <option value="none">{isZh ? '无鉴权 (None)' : 'None'}</option>
-                <option value="custom_header">{isZh ? '自定义 Header' : 'Custom Header'}</option>
-                <option value="session">{isZh ? '会话透传 (Session)' : 'Session'}</option>
-              </select>
+                onChange={(v) => setMcpAuthType(v as typeof mcpAuthType)}
+                options={[
+                  { value: 'bearer', label: 'Bearer Token' },
+                  { value: 'none', label: isZh ? '无鉴权 (None)' : 'None' },
+                  { value: 'custom_header', label: isZh ? '自定义 Header' : 'Custom Header' },
+                  { value: 'session', label: isZh ? '会话透传 (Session)' : 'Session' },
+                ]}
+              />
             </div>
             {mcpAuthType === 'bearer' && (
               <div>

@@ -143,9 +143,9 @@ export function PromptEditorModal({
         className="flex max-h-[85vh] w-full max-w-[640px] flex-col overflow-hidden rounded-[22px] bg-white shadow-[0_24px_64px_-12px_rgba(0,0,0,0.22)] ring-1 ring-black/[0.06] dark:bg-[#1c1c1f] dark:ring-white/[0.08]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-3.5 dark:border-white/[0.07]">
+        <div className="flex items-center justify-between gap-2 px-6 pt-4 pb-2">
           <div className="flex items-center gap-2.5">
-            <h3 className="text-[15px] font-semibold text-gray-900 dark:text-white">
+            <h3 className="text-[16px] font-normal tracking-tight text-gray-900 dark:text-white">
               {isEdit ? (isZh ? '编辑提示词' : 'Edit Prompt') : isZh ? '创建提示词' : 'New Prompt'}
             </h3>
             {isEdit && (
@@ -195,22 +195,22 @@ export function PromptEditorModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-xs">
-                <span className="font-medium text-gray-700">{isZh ? '标题' : 'Title'}</span>
+              <label className="space-y-1.5 text-xs">
+                <span className="font-normal text-gray-500 dark:text-gray-400">{isZh ? '标题' : 'Title'}</span>
                 <input
                   required
                   disabled={readOnly}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={isZh ? '例如：周报总结助手' : 'e.g. Weekly Summary'}
-                  className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                  className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
                 />
               </label>
-              <label className="space-y-1 text-xs">
-                <span className="font-medium text-gray-700">{isZh ? '快捷命令 (/command)' : 'Command'}</span>
-                <div className="flex h-9 items-center rounded-xl border border-black/[0.08] bg-gray-50/70 px-3">
+              <label className="space-y-1.5 text-xs">
+                <span className="font-normal text-gray-500 dark:text-gray-400">{isZh ? '快捷命令 (/command)' : 'Command'}</span>
+                <div className="flex h-9 items-center rounded-xl bg-black/[0.035] px-3 transition focus-within:bg-black/[0.055] dark:bg-white/[0.06]">
                   <span className="font-mono text-xs text-gray-400">/</span>
                   <input
                     required
@@ -226,7 +226,7 @@ export function PromptEditorModal({
 
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="font-medium text-gray-700">
+                <span className="font-normal text-gray-500 dark:text-gray-400">
                   {isZh ? '提示词正文（支持 {{变量}} 占位符）' : 'Prompt Content (supports {{variable}})'}
                 </span>
                 {!readOnly && isEdit && (
@@ -251,12 +251,12 @@ export function PromptEditorModal({
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder={isZh ? '输入提示词内容...' : 'Write prompt template...'}
-                className="w-full rounded-xl border border-black/[0.08] bg-gray-50/70 p-3 text-xs leading-relaxed outline-none focus:border-[#0e385f]"
+                className="w-full rounded-xl bg-black/[0.035] p-3.5 text-xs leading-relaxed outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl border border-black/[0.08] bg-gray-50/70 px-2.5 py-1.5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl bg-black/[0.035] px-2.5 py-1.5 dark:bg-white/[0.06]">
                 {tags.map((t) => (
                   <span
                     key={t}

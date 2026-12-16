@@ -944,66 +944,66 @@ export function KnowledgeDetailView({
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
               onBlur={() => void handleSaveSettings()}
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none focus:border-[#0e385f]"
+              className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
             />
           </label>
           <label className="block space-y-1 text-xs">
-            <span className="font-medium text-gray-700">{isZh ? '描述' : 'Description'}</span>
+            <span className="font-normal text-gray-500 dark:text-gray-400">{isZh ? '描述' : 'Description'}</span>
             <textarea
               rows={2}
               value={editDesc}
               onChange={(e) => setEditDesc(e.target.value)}
               onBlur={() => void handleSaveSettings()}
-              className="w-full rounded-xl border border-black/[0.08] bg-gray-50 p-3 text-xs outline-none focus:border-[#0e385f]"
+              className="w-full rounded-xl bg-black/[0.035] p-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
             />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1 text-xs">
-              <span className="text-gray-600">{isZh ? '分片大小 (Chunk Size)' : 'Chunk Size'}</span>
+              <span className="text-gray-500">{isZh ? '分片大小 (Chunk Size)' : 'Chunk Size'}</span>
               <input
                 type="number"
                 value={editChunkSize}
                 onChange={(e) => setEditChunkSize(Number(e.target.value))}
                 onBlur={() => void handleSaveSettings()}
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
+                className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
               />
             </label>
             <label className="block space-y-1 text-xs">
-              <span className="text-gray-600">{isZh ? '重叠长度 (Overlap)' : 'Chunk Overlap'}</span>
+              <span className="text-gray-500">{isZh ? '重叠长度 (Overlap)' : 'Chunk Overlap'}</span>
               <input
                 type="number"
                 value={editChunkOverlap}
                 onChange={(e) => setEditChunkOverlap(Number(e.target.value))}
                 onBlur={() => void handleSaveSettings()}
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
+                className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
               />
             </label>
             <label className="block space-y-1 text-xs">
-              <span className="text-gray-600">{isZh ? '最大文件数 (留空不限)' : 'Max Files'}</span>
+              <span className="text-gray-500">{isZh ? '最大文件数 (留空不限)' : 'Max Files'}</span>
               <input
                 type="number"
                 value={editMaxFiles}
                 onChange={(e) => setEditMaxFiles(e.target.value)}
                 onBlur={() => void handleSaveSettings()}
                 placeholder="Unlimited"
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
+                className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
               />
             </label>
             <label className="block space-y-1 text-xs">
-              <span className="text-gray-600">{isZh ? '单文件上限 MB (留空不限)' : 'Max File Size (MB)'}</span>
+              <span className="text-gray-500">{isZh ? '单文件上限 MB (留空不限)' : 'Max File Size (MB)'}</span>
               <input
                 type="number"
                 value={editMaxSizeMb}
                 onChange={(e) => setEditMaxSizeMb(e.target.value)}
                 onBlur={() => void handleSaveSettings()}
                 placeholder="Unlimited"
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none"
+                className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.06]"
               />
             </label>
           </div>
           {kb.is_external && (
-            <div className="space-y-2 rounded-xl border border-black/[0.06] bg-gray-50/70 p-3">
-              <div className="text-xs font-medium text-gray-700">
+            <div className="space-y-2 rounded-xl bg-black/[0.03] p-3 dark:bg-white/[0.04]">
+              <div className="text-xs font-normal text-gray-600 dark:text-gray-300">
                 {isZh ? '外部知识源连接配置' : 'External Knowledge Endpoint'}
               </div>
               <input
@@ -1011,7 +1011,7 @@ export function KnowledgeDetailView({
                 onChange={(e) => setEditExternalUrl(e.target.value)}
                 onBlur={() => void handleSaveSettings()}
                 placeholder="https://external-kb.company.com/api/query"
-                className="h-8 w-full rounded-lg border border-black/[0.08] bg-white px-3 text-xs outline-none"
+                className="h-8 w-full rounded-lg bg-white px-3 text-xs outline-none dark:bg-white/[0.06]"
               />
               <input
                 type="password"
@@ -1019,7 +1019,7 @@ export function KnowledgeDetailView({
                 onChange={(e) => setEditExternalKey(e.target.value)}
                 onBlur={() => void handleSaveSettings()}
                 placeholder="API Key / Bearer Token"
-                className="h-8 w-full rounded-lg border border-black/[0.08] bg-white px-3 text-xs outline-none"
+                className="h-8 w-full rounded-lg bg-white px-3 text-xs outline-none dark:bg-white/[0.06]"
               />
             </div>
           )}

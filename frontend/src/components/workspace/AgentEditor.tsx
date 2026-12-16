@@ -23,8 +23,12 @@ import {
   type SkillItem,
   type ToolItem,
 } from '@/api/client';
-import { PillSwitch } from '@/components/ui/SettingPrimitives';
-import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
+import {
+  PillSelect,
+  PillSwitch,
+  PrimaryPillButton,
+  SecondaryPillButton,
+} from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { LanguageModeSelect, WORKSPACE_LOCALES } from './LanguageModeSelect';
@@ -530,7 +534,7 @@ export function AgentEditor({
 
       {/* Top Header */}
       <div
-        className={`flex shrink-0 items-center gap-3 border-b border-black/[0.06] px-5 py-3 dark:border-white/[0.07] ${
+        className={`flex shrink-0 items-center gap-3 px-6 pt-4 pb-3 ${
           modal ? '' : 'mx-auto w-full max-w-[48rem]'
         }`}
       >
@@ -538,14 +542,14 @@ export function AgentEditor({
           <button
             type="button"
             onClick={requestClose}
-            className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+            className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-gray-500 hover:bg-black/[0.04] hover:text-gray-900 dark:hover:bg-white/[0.06] dark:hover:text-white"
           >
             <ChevronLeft className="size-3.5" />
             <span>{isZh ? '返回' : 'Back'}</span>
           </button>
         )}
 
-        <h2 className="shrink-0 text-[15px] font-semibold text-gray-900 dark:text-white">
+        <h2 className="shrink-0 text-[16px] font-normal tracking-tight text-gray-900 dark:text-white">
           {isEdit ? (isZh ? '编辑智能体' : 'Edit Agent') : isZh ? '创建智能体' : 'Create Agent'}
         </h2>
 
@@ -556,8 +560,8 @@ export function AgentEditor({
               onClick={() => setModalTab('general')}
               className={`rounded-full px-3 py-1 transition-all ${
                 modalTab === 'general'
-                  ? 'bg-white font-medium text-gray-900 shadow-xs ring-1 ring-black/[0.04] dark:bg-gray-800 dark:text-white'
-                  : 'text-gray-500 hover:text-gray-800'
+                  ? 'bg-white font-normal text-gray-900 shadow-xs dark:bg-white/[0.14] dark:text-white'
+                  : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
               }`}
             >
               {isZh ? '通用' : 'General'}
@@ -567,13 +571,13 @@ export function AgentEditor({
               onClick={() => setModalTab('advanced')}
               className={`rounded-full px-3 py-1 transition-all ${
                 modalTab === 'advanced'
-                  ? 'bg-white font-medium text-gray-900 shadow-xs ring-1 ring-black/[0.04] dark:bg-gray-800 dark:text-white'
-                  : 'text-gray-500 hover:text-gray-800'
+                  ? 'bg-white font-normal text-gray-900 shadow-xs dark:bg-white/[0.14] dark:text-white'
+                  : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
               }`}
             >
               {isZh ? '更多设置' : 'More Settings'}
               {modifiedParamCount > 0 && (
-                <span className="ml-1 rounded-full bg-[#0e385f]/10 px-1.5 text-[10px] text-[#0e385f]">
+                <span className="ml-1 rounded-full bg-[#0e385f]/10 px-1.5 text-[10px] text-[#0e385f] dark:bg-[#2a689e]/30 dark:text-[#84bdf0]">
                   {modifiedParamCount}
                 </span>
               )}
@@ -639,48 +643,46 @@ export function AgentEditor({
         </div>
       </div>
 
-      {/* Scrollable Body */}
-      <div
-        className={`min-h-0 flex-1 overflow-y-auto px-5 py-4 ${
-          modal ? 'bg-[#f8f9fa] dark:bg-[#141416]' : ''
-        }`}
-      >
-        <div className={`mx-auto space-y-3.5 ${modal ? 'w-full' : 'max-w-[46rem]'}`}>
+      {/* Scrollable Body — Unified flat canvas without card-in-card borders */}
+      <div className="min-h-0 flex-1 overflow-y-auto bg-white px-6 py-3 dark:bg-[#1c1c1f]">
+        <div className={`mx-auto ${modal ? 'w-full' : 'max-w-[46rem]'}`}>
           {/* GENERAL TAB */}
-          <div className={modal && modalTab !== 'general' ? 'hidden' : 'space-y-3.5'}>
+          <div className={modal && modalTab !== 'general' ? 'hidden' : 'divide-y divide-black/[0.05] dark:divide-white/[0.06]'}>
             {/* Background Banner */}
             {backgroundImageUrl && (
-              <div className="relative h-36 overflow-hidden rounded-2xl ring-1 ring-black/[0.06]">
-                <img src={backgroundImageUrl} alt="" className="size-full object-cover" />
-                {!readOnly && (
-                  <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 text-xs shadow-xs backdrop-blur-xs">
-                    <button
-                      type="button"
-                      onClick={() => bgInputRef.current?.click()}
-                      className="rounded-full px-2 py-0.5 text-gray-700 hover:bg-black/5"
-                    >
-                      {isZh ? '更换' : 'Change'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBackgroundImageUrl('')}
-                      className="rounded-full px-2 py-0.5 text-red-600 hover:bg-red-50"
-                    >
-                      {isZh ? '移除' : 'Remove'}
-                    </button>
-                  </div>
-                )}
+              <div className="pb-4">
+                <div className="relative h-36 overflow-hidden rounded-2xl">
+                  <img src={backgroundImageUrl} alt="" className="size-full object-cover" />
+                  {!readOnly && (
+                    <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 text-xs shadow-xs backdrop-blur-xs">
+                      <button
+                        type="button"
+                        onClick={() => bgInputRef.current?.click()}
+                        className="rounded-full px-2 py-0.5 text-gray-700 hover:bg-black/5"
+                      >
+                        {isZh ? '更换' : 'Change'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBackgroundImageUrl('')}
+                        className="rounded-full px-2 py-0.5 text-red-600 hover:bg-red-50"
+                      >
+                        {isZh ? '移除' : 'Remove'}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            {/* Avatar + Name + ID card */}
-            <div className="flex items-center gap-4 rounded-2xl border border-black/[0.06] bg-white p-4 dark:border-white/[0.07] dark:bg-[#1c1c1f]">
+            {/* Avatar + Name + ID */}
+            <div className="flex items-center gap-4 pb-4">
               <div className="group relative shrink-0">
                 <button
                   type="button"
                   disabled={readOnly}
                   onClick={() => avatarInputRef.current?.click()}
-                  className="relative flex size-14 items-center justify-center overflow-hidden rounded-2xl bg-gray-50 ring-1 ring-black/[0.06] transition hover:ring-[#0e385f]/30"
+                  className="relative flex size-14 items-center justify-center overflow-hidden rounded-2xl bg-black/[0.03] transition hover:opacity-90 dark:bg-white/[0.05]"
                   title={isZh ? '点击上传头像（自动压缩为 250×250 WebP）' : 'Upload avatar'}
                 >
                   <img
@@ -719,13 +721,13 @@ export function AgentEditor({
                           ? '智能体名称'
                           : 'Agent Name'
                     }
-                    className="min-w-0 flex-1 bg-transparent text-[17px] font-semibold text-gray-900 outline-none placeholder:font-normal placeholder:text-gray-300 dark:text-white"
+                    className="min-w-0 flex-1 bg-transparent text-[18px] font-normal tracking-tight text-gray-900 outline-none placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-600"
                   />
                   {!readOnly && !backgroundImageUrl && (
                     <button
                       type="button"
                       onClick={() => bgInputRef.current?.click()}
-                      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 text-xs text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900"
+                      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 text-xs text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]"
                     >
                       <ImageIcon className="size-3.5" />
                       <span>{isZh ? '添加背景图' : 'Add background'}</span>
@@ -763,58 +765,53 @@ export function AgentEditor({
                     setId(e.target.value);
                   }}
                   placeholder={isZh ? '智能体 ID' : 'Agent ID'}
-                  className="w-full bg-transparent font-mono text-[11.5px] text-gray-400 outline-none placeholder:text-gray-300 disabled:cursor-not-allowed"
+                  className="w-full bg-transparent font-mono text-[11.5px] text-gray-400 outline-none placeholder:text-gray-300 disabled:cursor-not-allowed dark:placeholder:text-gray-600"
                 />
               </div>
             </div>
 
             {/* Base Model + Group + Description */}
-            <div className="divide-y divide-black/[0.05] rounded-2xl border border-black/[0.06] bg-white dark:divide-white/[0.05] dark:border-white/[0.07] dark:bg-[#1c1c1f]">
-              <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-3 px-4 py-3">
-                <label className="text-xs font-medium text-gray-600 dark:text-gray-400">
+            <div className="space-y-3.5 py-4">
+              <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3">
+                <label className="text-xs font-normal text-gray-500 dark:text-gray-400">
                   {isZh ? '基础模型（来自）' : 'Base Model (From)'}
                 </label>
-                <select
+                <PillSelect
+                  variant="field"
                   disabled={readOnly}
                   value={baseModelId}
-                  onChange={(e) => setBaseModelId(e.target.value)}
-                  className="h-8 rounded-lg bg-gray-50/70 px-2.5 text-xs text-gray-800 outline-none dark:bg-white/[0.05] dark:text-gray-200"
-                >
-                  <option value="">{isZh ? '选择一个基础模型' : 'Select a base model'}</option>
-                  {baseModels
-                    .filter((m) => m.id !== initialModel?.id)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.id})
-                      </option>
-                    ))}
-                </select>
+                  onChange={setBaseModelId}
+                  placeholder={isZh ? '选择一个基础模型' : 'Select a base model'}
+                  options={[
+                    { value: '', label: isZh ? '选择一个基础模型' : 'Select a base model' },
+                    ...baseModels
+                      .filter((m) => m.id !== initialModel?.id)
+                      .map((m) => ({ value: m.id, label: m.name, description: m.id })),
+                  ]}
+                />
               </div>
 
               {groups.length > 0 && (
-                <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-3 px-4 py-3">
-                  <label className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3">
+                  <label className="text-xs font-normal text-gray-500 dark:text-gray-400">
                     {isZh ? '所属分组' : 'Agent Group'}
                   </label>
-                  <select
+                  <PillSelect
+                    variant="field"
                     disabled={readOnly}
                     value={groupId}
-                    onChange={(e) => setGroupId(e.target.value)}
-                    className="h-8 rounded-lg bg-gray-50/70 px-2.5 text-xs text-gray-800 outline-none dark:bg-white/[0.05] dark:text-gray-200"
-                  >
-                    <option value="">{isZh ? '未分组' : 'Ungrouped'}</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setGroupId}
+                    options={[
+                      { value: '', label: isZh ? '未分组' : 'Ungrouped' },
+                      ...groups.map((g) => ({ value: g.id, label: g.name })),
+                    ]}
+                  />
                 </div>
               )}
 
-              <div className="px-4 py-3">
+              <div className="pt-0.5">
                 <div className="mb-1.5 flex items-center justify-between">
-                  <label className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                  <label className="text-xs font-normal text-gray-500 dark:text-gray-400">
                     {editingLocale
                       ? isZh
                         ? `描述 (${localeLabel})`
@@ -839,15 +836,15 @@ export function AgentEditor({
                   value={getLocalized('description')}
                   onChange={(e) => setLocalized('description', e.target.value)}
                   placeholder={isZh ? '简短描述该智能体的用途与能力' : 'Briefly describe what this agent does'}
-                  className="w-full rounded-xl bg-gray-50/70 px-3 py-2 text-xs leading-5 text-gray-800 outline-none focus:bg-gray-100/70 dark:bg-white/[0.04] dark:text-gray-100"
+                  className="w-full rounded-xl bg-black/[0.03] px-3.5 py-2.5 text-xs leading-5 text-gray-800 outline-none transition focus:bg-black/[0.05] dark:bg-white/[0.04] dark:text-gray-100 dark:focus:bg-white/[0.07]"
                 />
               </div>
             </div>
 
             {/* System Prompt + Compare Revision */}
-            <div className="rounded-2xl border border-black/[0.06] bg-white px-4 py-3.5 dark:border-white/[0.07] dark:bg-[#1c1c1f]">
+            <div className="py-4">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <label className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                <label className="text-xs font-normal text-gray-500 dark:text-gray-400">
                   {isZh ? '系统提示词' : 'System Prompt'}
                 </label>
                 {!readOnly && (
@@ -859,7 +856,7 @@ export function AgentEditor({
                       setDiffEditable(true);
                       setDiffOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-full bg-black/[0.04] px-2.5 py-0.5 text-[11px] text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900"
+                    className="inline-flex items-center gap-1 rounded-full bg-black/[0.04] px-2.5 py-0.5 text-[11px] text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]"
                   >
                     <GitCompare className="size-3" />
                     <span>{isZh ? '对比修订' : 'Compare revision'}</span>
@@ -876,12 +873,12 @@ export function AgentEditor({
                     ? '请在此填写模型的系统提示词\n例如：你是 Top Form 企业级智能助理，回答简洁专业。'
                     : 'Write your model system prompt content here...'
                 }
-                className="w-full rounded-xl bg-gray-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-gray-800 outline-none focus:bg-gray-100/70 dark:bg-white/[0.04] dark:text-gray-100"
+                className="w-full rounded-xl bg-black/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-gray-800 outline-none transition focus:bg-black/[0.05] dark:bg-white/[0.04] dark:text-gray-100 dark:focus:bg-white/[0.07]"
               />
             </div>
 
             {/* Knowledge / Tools / MCP / Skills / Filters / Actions */}
-            <div className="divide-y divide-black/[0.05] rounded-2xl border border-black/[0.06] bg-white px-3 py-1 dark:divide-white/[0.05] dark:border-white/[0.07] dark:bg-[#1c1c1f]">
+            <div className="divide-y divide-black/[0.05] py-1 dark:divide-white/[0.06]">
               {/* Knowledge */}
               <div className="py-1.5">
                 <button
@@ -1135,10 +1132,10 @@ export function AgentEditor({
           </div>
 
           {/* ADVANCED / MORE SETTINGS TAB */}
-          <div className={modal && modalTab !== 'advanced' ? 'hidden' : 'space-y-3.5'}>
+          <div className={modal && modalTab !== 'advanced' ? 'hidden' : 'divide-y divide-black/[0.05] dark:divide-white/[0.06]'}>
             {/* Tags + Prompt Suggestions */}
-            <div className="divide-y divide-black/[0.05] rounded-2xl border border-black/[0.06] bg-white px-4 py-1 dark:divide-white/[0.05] dark:border-white/[0.07] dark:bg-[#1c1c1f]">
-              <div className="flex flex-wrap items-center gap-2 py-3">
+            <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+              <div className="flex flex-wrap items-center gap-2 py-3.5">
                 <span className="w-32 shrink-0 text-xs font-medium text-gray-600 dark:text-gray-400">
                   {isZh ? '标签' : 'Tags'}
                 </span>
@@ -1243,10 +1240,10 @@ export function AgentEditor({
             </div>
 
             {/* Capabilities + Built-in Tools + Subagents */}
-            <div className="divide-y divide-black/[0.05] rounded-2xl border border-black/[0.06] bg-white px-4 py-1 dark:divide-white/[0.05] dark:border-white/[0.07] dark:bg-[#1c1c1f]">
-              <div className="py-3">
+            <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
+              <div className="py-4">
                 <div className="mb-2.5 flex items-center justify-between">
-                  <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                  <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
                     {isZh ? '功能特性' : 'Capabilities'}
                   </span>
                   <span className="text-[11px] text-gray-400">{capSummary}</span>
@@ -1255,9 +1252,9 @@ export function AgentEditor({
                   {CAPABILITY_OPTIONS.map((cap) => (
                     <div
                       key={cap.key}
-                      className="flex items-center justify-between rounded-xl bg-gray-50/80 px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-xl bg-black/[0.03] px-3 py-2 text-xs dark:bg-white/[0.04]"
                     >
-                      <span className="text-gray-700">{isZh ? cap.zh : cap.en}</span>
+                      <span className="text-gray-700 dark:text-gray-200">{isZh ? cap.zh : cap.en}</span>
                       <PillSwitch
                         checked={Boolean(capabilities[cap.key])}
                         onChange={(val) => {
@@ -1270,17 +1267,17 @@ export function AgentEditor({
               </div>
 
               {capabilities.builtin_tools && (
-                <div className="py-3">
-                  <div className="mb-2 text-xs font-medium text-gray-600 dark:text-gray-400">
+                <div className="py-4">
+                  <div className="mb-2 text-xs font-normal text-gray-500 dark:text-gray-400">
                     {isZh ? '内置工具开关' : 'Built-in Tools'}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     {BUILTIN_TOOL_OPTIONS.map((bt) => (
                       <div
                         key={bt.key}
-                        className="flex items-center justify-between rounded-xl bg-gray-50/80 px-3 py-2 text-xs"
+                        className="flex items-center justify-between rounded-xl bg-black/[0.03] px-3 py-2 text-xs dark:bg-white/[0.04]"
                       >
-                        <span className="text-gray-700">{isZh ? bt.zh : bt.en}</span>
+                        <span className="text-gray-700 dark:text-gray-200">{isZh ? bt.zh : bt.en}</span>
                         <PillSwitch
                           checked={Boolean(builtinTools[bt.key])}
                           onChange={(val) => {
@@ -1294,9 +1291,9 @@ export function AgentEditor({
               )}
 
               {capabilities.builtin_tools && builtinTools.subagents && (
-                <div className="py-3">
+                <div className="py-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                    <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
                       {isZh ? '可委派的子智能体 (Subagents)' : 'Subagent Models'}
                     </span>
                     <span className="text-[11px] text-gray-400">
@@ -1319,10 +1316,10 @@ export function AgentEditor({
                             type="button"
                             disabled={readOnly}
                             onClick={() => toggleId(subagentModelIds, setSubagentModelIds, m.id)}
-                            className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                            className={`rounded-full px-3 py-1 text-xs transition ${
                               active
-                                ? 'border-[#0e385f] bg-[#0e385f] text-white'
-                                : 'border-gray-200 text-gray-600 hover:border-gray-400'
+                                ? 'bg-[#0e385f] text-white dark:bg-[#2a689e]'
+                                : 'bg-black/[0.045] text-gray-600 hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-gray-300'
                             }`}
                           >
                             {m.name}
@@ -1335,9 +1332,9 @@ export function AgentEditor({
             </div>
 
             {/* Advanced Generation Parameters */}
-            <div className="rounded-2xl border border-black/[0.06] bg-white px-4 py-3.5 dark:border-white/[0.07] dark:bg-[#1c1c1f]">
+            <div className="py-4">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
                   {isZh ? '高级生成参数 (Advanced Params)' : 'Advanced Params'}
                 </span>
                 <span className="text-[11px] text-gray-400">
@@ -1362,7 +1359,7 @@ export function AgentEditor({
                     value={temperature}
                     onChange={(e) => setTemperature(e.target.value)}
                     placeholder="Default (0.7)"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
                 <label className="space-y-1 text-xs">
@@ -1376,7 +1373,7 @@ export function AgentEditor({
                     value={topP}
                     onChange={(e) => setTopP(e.target.value)}
                     placeholder="Default (1.0)"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
                 <label className="space-y-1 text-xs">
@@ -1389,7 +1386,7 @@ export function AgentEditor({
                     value={maxTokens}
                     onChange={(e) => setMaxTokens(e.target.value)}
                     placeholder="Default"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
                 <label className="space-y-1 text-xs">
@@ -1401,7 +1398,7 @@ export function AgentEditor({
                     value={seed}
                     onChange={(e) => setSeed(e.target.value)}
                     placeholder="Random"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
                 <label className="space-y-1 text-xs">
@@ -1415,7 +1412,7 @@ export function AgentEditor({
                     value={freqPenalty}
                     onChange={(e) => setFreqPenalty(e.target.value)}
                     placeholder="0"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
                 <label className="space-y-1 text-xs">
@@ -1429,7 +1426,7 @@ export function AgentEditor({
                     value={presPenalty}
                     onChange={(e) => setPresPenalty(e.target.value)}
                     placeholder="0"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
                 <label className="space-y-1 text-xs">
@@ -1440,32 +1437,33 @@ export function AgentEditor({
                     value={stopSeq}
                     onChange={(e) => setStopSeq(e.target.value)}
                     placeholder="e.g. ###, END"
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+                    className="h-9 w-full rounded-xl bg-black/[0.035] px-3 text-xs outline-none transition focus:bg-black/[0.055] dark:bg-white/[0.05]"
                   />
                 </label>
-                <label className="space-y-1 text-xs">
-                  <span className="text-gray-500">{isZh ? '函数调用模式' : 'Function Calling'}</span>
-                  <select
+                <div className="space-y-1 text-xs">
+                  <span className="block text-gray-500">{isZh ? '函数调用模式' : 'Function Calling'}</span>
+                  <PillSelect
+                    variant="field"
                     disabled={readOnly}
                     value={functionCalling}
-                    onChange={(e) => setFunctionCalling(e.target.value)}
-                    className="h-8 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
-                  >
-                    <option value="">{isZh ? '默认' : 'Default'}</option>
-                    <option value="native">{isZh ? 'Native 原生工具调用' : 'Native'}</option>
-                    <option value="default">{isZh ? 'Prompt 兼容模式' : 'Prompt fallback'}</option>
-                  </select>
-                </label>
+                    onChange={setFunctionCalling}
+                    options={[
+                      { value: '', label: isZh ? '默认' : 'Default' },
+                      { value: 'native', label: isZh ? 'Native 原生工具调用' : 'Native' },
+                      { value: 'default', label: isZh ? 'Prompt 兼容模式' : 'Prompt fallback' },
+                    ]}
+                  />
+                </div>
               </div>
             </div>
 
             {/* JSON Preview */}
-            <div className="rounded-2xl border border-black/[0.05] bg-white px-4 py-2.5 text-xs text-gray-500 dark:border-white/[0.07] dark:bg-[#1c1c1f]">
+            <div className="py-3.5 text-xs text-gray-500">
               <div className="flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => setShowJsonPreview((v) => !v)}
-                  className="flex items-center gap-1.5 font-medium text-gray-500 hover:text-gray-900"
+                  className="flex items-center gap-1.5 font-normal text-gray-500 hover:text-gray-900 dark:hover:text-white"
                 >
                   <span>{isZh ? 'JSON 预览' : 'JSON Preview'}</span>
                   <span className="text-[11px] opacity-70">
@@ -1478,14 +1476,14 @@ export function AgentEditor({
                     navigator.clipboard?.writeText(JSON.stringify(buildPayload(), null, 2));
                     toast.success(isZh ? '已复制 JSON' : 'Copied JSON');
                   }}
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] hover:bg-black/[0.05] hover:text-gray-900"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] hover:bg-black/[0.05] hover:text-gray-900 dark:hover:bg-white/[0.08]"
                 >
                   <Copy className="size-3" />
                   <span>{isZh ? '复制' : 'Copy'}</span>
                 </button>
               </div>
               {showJsonPreview && (
-                <pre className="mt-2 max-h-48 overflow-auto rounded-xl bg-gray-50 p-3 font-mono text-[11px] text-gray-700">
+                <pre className="mt-2 max-h-48 overflow-auto rounded-xl bg-black/[0.03] p-3 font-mono text-[11px] text-gray-700 dark:bg-white/[0.04] dark:text-gray-300">
                   {JSON.stringify(buildPayload(), null, 2)}
                 </pre>
               )}
@@ -1496,12 +1494,12 @@ export function AgentEditor({
 
       {/* Footer Save Bar */}
       {!readOnly && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-black/[0.06] bg-white px-5 py-3 dark:border-white/[0.07] dark:bg-[#1c1c1f]">
+        <div className="flex shrink-0 items-center justify-between gap-3 bg-white px-6 py-3.5 dark:bg-[#1c1c1f]">
           <input
             value={commitMessage}
             onChange={(e) => setCommitMessage(e.target.value)}
             placeholder={isZh ? '可选：填写本次修订说明（记录到版本历史）' : 'Optional commit message...'}
-            className="h-8 max-w-xs flex-1 rounded-full border border-black/[0.08] bg-gray-50/70 px-3.5 text-xs text-gray-700 outline-none focus:border-[#0e385f]"
+            className="h-8 max-w-xs flex-1 rounded-full bg-black/[0.04] px-3.5 text-xs text-gray-700 outline-none transition focus:bg-black/[0.06] dark:bg-white/[0.06] dark:text-gray-200"
           />
           <div className="flex items-center gap-2">
             <SecondaryPillButton type="button" onClick={requestClose}>
