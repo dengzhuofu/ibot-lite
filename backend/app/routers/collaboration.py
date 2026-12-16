@@ -333,6 +333,56 @@ async def create_automation(
     return {"id": rec.id, "name": rec.name, "cron_expr": rec.cron_expr}
 
 
+class AutomationUpdatePayload(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    cron_expr: str | None = None
+    prompt: str | None = None
+    model_id: str | None = None
+    notify_channel_id: str | None = None
+    notify_email: str | None = None
+    is_active: bool | None = None
+
+
+@automations_router.patch("/{auto_id}")
+async def update_automation(
+    auto_id: str,
+    body: AutomationUpdatePayload,
+    user: User = Depends(get_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(AutomationRecord).where(AutomationRecord.id == auto_id)
+    if user.role != "admin":
+        stmt = stmt.where(AutomationRecord.user_id == user.id)
+    rec = (await db.execute(stmt)).scalar_one_or_none()
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Automation not found.")
+    if body.name is not None:
+        rec.name = body.name.strip()
+    if body.description is not None:
+        rec.description = body.description
+    if body.cron_expr is not None:
+        rec.cron_expr = body.cron_expr.strip()
+    if body.prompt is not None:
+        rec.prompt = body.prompt
+    if body.model_id is not None:
+        rec.model_id = body.model_id
+    if body.notify_channel_id is not None:
+        rec.notify_channel_id = body.notify_channel_id
+    if body.notify_email is not None:
+        rec.notify_email = body.notify_email
+    if body.is_active is not None:
+        rec.is_active = body.is_active
+    rec.updated_at = epoch_now()
+    await db.commit()
+    return {
+        "id": rec.id,
+        "name": rec.name,
+        "is_active": rec.is_active,
+        "cron_expr": rec.cron_expr,
+    }
+
+
 @automations_router.post("/{auto_id}/run")
 async def run_automation_now(
     auto_id: str,

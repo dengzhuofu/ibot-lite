@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Download,
@@ -33,6 +33,14 @@ export function NotesPage() {
   const [content, setContent] = useState('');
   const [pinned, setPinned] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+
+  const saveTimerRef = useRef<number | null>(null);
+  const savedBadgeTimerRef = useRef<number | null>(null);
+  const draftRef = useRef<{ id: string; title: string; content: string; pinned: boolean } | null>(
+    null
+  );
+  const dirtyRef = useRef(false);
 
   const load = async (query = q) => {
     const items = await api.listNotes(query).catch(() => [] as NoteItem[]);
@@ -43,11 +51,81 @@ export function NotesPage() {
     load(q);
   }, [q]);
 
+  const persistNote = useCallback(
+    async (snapshot?: { id: string; title: string; content: string; pinned: boolean }) => {
+      const target = snapshot ?? draftRef.current;
+      if (!target) return;
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      dirtyRef.current = false;
+      setSaveState('saving');
+      try {
+        const updated = await api.updateNote(target.id, {
+          title: target.title,
+          content: target.content,
+          pinned: target.pinned,
+        });
+        setSelectedNote((cur) => (cur && cur.id === updated.id ? updated : cur));
+        setNotes((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        setSaveState('saved');
+        if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
+        savedBadgeTimerRef.current = window.setTimeout(() => {
+          setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+        }, 1800);
+      } catch (err) {
+        setSaveState('idle');
+        toast.error(err instanceof Error ? err.message : String(err));
+      }
+    },
+    []
+  );
+
+  const scheduleAutoSave = useCallback(
+    (next: { id: string; title: string; content: string; pinned: boolean }, immediate = false) => {
+      draftRef.current = next;
+      dirtyRef.current = true;
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (immediate) {
+        void persistNote(next);
+        return;
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void persistNote(next);
+      }, 650);
+    },
+    [persistNote]
+  );
+
+  const flushPendingSave = useCallback(async () => {
+    if (dirtyRef.current && draftRef.current) {
+      await persistNote(draftRef.current);
+    }
+  }, [persistNote]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
+    };
+  }, []);
+
   const openNote = (n: NoteItem) => {
+    if (dirtyRef.current && draftRef.current) {
+      void persistNote(draftRef.current);
+    }
     setSelectedNote(n);
     setTitle(n.title);
     setContent(n.content);
     setPinned(n.pinned);
+    draftRef.current = { id: n.id, title: n.title, content: n.content, pinned: n.pinned };
+    dirtyRef.current = false;
+    setSaveState('idle');
     setPreview(false);
   };
 
@@ -56,14 +134,6 @@ export function NotesPage() {
     const created = await api.createNote({ title: todayStr, content: '' });
     setNotes((prev) => [created, ...prev]);
     openNote(created);
-  };
-
-  const handleSave = async () => {
-    if (!selectedNote) return;
-    const updated = await api.updateNote(selectedNote.id, { title, content, pinned });
-    setSelectedNote(updated);
-    setNotes((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-    toast.success(isZh ? '笔记已保存' : 'Note saved');
   };
 
   const exportNote = (n: { title: string; content: string }) => {
@@ -83,20 +153,54 @@ export function NotesPage() {
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setSelectedNote(null)}
+              onClick={async () => {
+                await flushPendingSave();
+                setSelectedNote(null);
+              }}
               className="flex size-8 shrink-0 items-center justify-center rounded-full text-gray-500 transition hover:bg-black/[0.05] hover:text-gray-900 dark:hover:bg-white/[0.08] dark:hover:text-white"
             >
               <ArrowLeft className="size-4" />
             </button>
             <input
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                const nextTitle = e.target.value;
+                setTitle(nextTitle);
+                scheduleAutoSave({ id: selectedNote.id, title: nextTitle, content, pinned });
+              }}
               className="min-w-0 flex-1 bg-transparent text-[17px] font-normal text-gray-900 outline-none dark:text-white"
             />
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <SecondaryPillButton type="button" onClick={() => setPinned((v) => !v)}>
+            {saveState !== 'idle' && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  saveState === 'saving'
+                    ? 'bg-black/[0.04] text-gray-500 dark:bg-white/[0.06] dark:text-gray-400'
+                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {saveState === 'saving'
+                  ? isZh
+                    ? '保存中...'
+                    : 'Saving...'
+                  : isZh
+                    ? '✓ 已自动保存'
+                    : '✓ Saved'}
+              </span>
+            )}
+            <SecondaryPillButton
+              type="button"
+              onClick={() => {
+                const nextPinned = !pinned;
+                setPinned(nextPinned);
+                scheduleAutoSave(
+                  { id: selectedNote.id, title, content, pinned: nextPinned },
+                  true
+                );
+              }}
+            >
               <Pin className={`size-3.5 ${pinned ? 'text-[#0e385f] dark:text-[#84bdf0]' : ''}`} />
               <span>{pinned ? (isZh ? '已置顶' : 'Pinned') : isZh ? '置顶' : 'Pin'}</span>
             </SecondaryPillButton>
@@ -107,12 +211,11 @@ export function NotesPage() {
             <SecondaryPillButton type="button" onClick={() => exportNote({ title, content })}>
               <Download className="size-3.5" />
             </SecondaryPillButton>
-            <PrimaryPillButton type="button" onClick={handleSave}>
-              {isZh ? '保存' : 'Save'}
-            </PrimaryPillButton>
             <button
               type="button"
               onClick={async () => {
+                if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+                dirtyRef.current = false;
                 await api.deleteNote(selectedNote.id);
                 setNotes((p) => p.filter((x) => x.id !== selectedNote.id));
                 setSelectedNote(null);
@@ -131,8 +234,12 @@ export function NotesPage() {
             ) : (
               <textarea
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder={isZh ? '使用 Markdown 开始记录...' : 'Start writing in Markdown...'}
+                onChange={(e) => {
+                  const nextContent = e.target.value;
+                  setContent(nextContent);
+                  scheduleAutoSave({ id: selectedNote.id, title, content: nextContent, pinned });
+                }}
+                placeholder={isZh ? '使用 Markdown 开始记录（自动保存）...' : 'Start writing in Markdown (auto-saves)...'}
                 className="min-h-[65vh] w-full resize-none bg-transparent text-[0.9375rem] leading-relaxed text-gray-800 outline-none dark:text-gray-200"
               />
             )}

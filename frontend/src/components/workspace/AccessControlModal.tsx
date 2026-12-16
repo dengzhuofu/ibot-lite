@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Globe, Lock, Plus, Search, User as UserIcon, Users, X } from 'lucide-react';
 import {
   api,
@@ -470,20 +470,38 @@ export function AccessControlModal({
 }: AccessControlModalProps) {
   const sourceGrants = initialGrants ?? accessGrants ?? [];
   const [draft, setDraft] = useState<AccessGrant[]>(sourceGrants);
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const wasOpenRef = useRef(false);
+  const badgeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (open) setDraft(sourceGrants);
-  }, [open, initialGrants, accessGrants]);
+    if (open && !wasOpenRef.current) {
+      setDraft(sourceGrants);
+      setSaveState('idle');
+    }
+    wasOpenRef.current = open;
+  }, [open, sourceGrants]);
 
-  const handleSave = async () => {
-    setSaving(true);
+  useEffect(() => {
+    return () => {
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+    };
+  }, []);
+
+  const handleDraftChange = async (next: AccessGrant[]) => {
+    setDraft(next);
+    if (!share) return;
+    setSaveState('saving');
     try {
-      if (onSave) await onSave(draft);
-      else if (onChange) await onChange(draft);
-      onClose();
-    } finally {
-      setSaving(false);
+      if (onSave) await onSave(next);
+      else if (onChange) await onChange(next);
+      setSaveState('saved');
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+      badgeTimerRef.current = window.setTimeout(() => {
+        setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+      }, 1800);
+    } catch {
+      setSaveState('idle');
     }
   };
 
@@ -497,7 +515,9 @@ export function AccessControlModal({
       <div className="space-y-4">
         <AccessControlPanel
           accessGrants={draft}
-          onChange={setDraft}
+          onChange={(next) => {
+            void handleDraftChange(next);
+          }}
           isZh={isZh}
           allowWriteRole={allowWriteRole}
           allowPublicWrite={allowPublicWrite}
@@ -505,12 +525,28 @@ export function AccessControlModal({
           sharePublic={sharePublic}
           readLabel={readLabel}
         />
-        <div className="flex justify-end gap-2 pt-2">
-          <SecondaryPillButton type="button" onClick={onClose}>
-            {isZh ? '取消' : 'Cancel'}
-          </SecondaryPillButton>
-          <PrimaryPillButton type="button" disabled={saving || !share} onClick={handleSave}>
-            {saving ? (isZh ? '保存中...' : 'Saving...') : isZh ? '保存' : 'Save'}
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <div className="min-h-5">
+            {saveState !== 'idle' && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  saveState === 'saving'
+                    ? 'bg-black/[0.04] text-gray-500 dark:bg-white/[0.06] dark:text-gray-400'
+                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {saveState === 'saving'
+                  ? isZh
+                    ? '保存中...'
+                    : 'Saving...'
+                  : isZh
+                    ? '✓ 已自动保存'
+                    : '✓ Saved'}
+              </span>
+            )}
+          </div>
+          <PrimaryPillButton type="button" onClick={onClose}>
+            {isZh ? '完成' : 'Done'}
           </PrimaryPillButton>
         </div>
       </div>

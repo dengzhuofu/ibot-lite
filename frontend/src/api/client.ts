@@ -1518,6 +1518,25 @@ export const api = {
     apiRequest<AutomationRunItem>(`/api/v1/automations/${id}/run`, { method: 'POST' }),
   listAutomationRuns: (id: string) =>
     apiRequest<AutomationRunItem[]>(`/api/v1/automations/${id}/runs`),
+  updateAutomation: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      cron_expr: string;
+      prompt: string;
+      model_id: string;
+      notify_channel_id: string | null;
+      notify_email: string | null;
+      is_active: boolean;
+    }>
+  ) =>
+    apiRequest<{ id: string; name: string; is_active: boolean; cron_expr: string }>(
+      `/api/v1/automations/${id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
   deleteAutomation: (id: string) =>
     apiRequest<{ status: string }>(`/api/v1/automations/${id}`, { method: 'DELETE' }),
 

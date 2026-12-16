@@ -144,7 +144,22 @@ export function AutomationsPage() {
                       </button>
                     </div>
 
-                    <PillSwitch checked={a.is_active} onChange={() => {}} disabled />
+                    <PillSwitch
+                      checked={a.is_active}
+                      onChange={async (nextActive) => {
+                        setItems((prev) =>
+                          prev.map((x) => (x.id === a.id ? { ...x, is_active: nextActive } : x))
+                        );
+                        try {
+                          await api.updateAutomation(a.id, { is_active: nextActive });
+                        } catch (err) {
+                          setItems((prev) =>
+                            prev.map((x) => (x.id === a.id ? { ...x, is_active: !nextActive } : x))
+                          );
+                          toast.error(err instanceof Error ? err.message : String(err));
+                        }
+                      }}
+                    />
                   </div>
                 </div>
               );

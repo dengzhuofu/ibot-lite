@@ -611,7 +611,17 @@ export function AdminPage() {
               <SettingRow label="Enable AI Terms Gate">
                 <PillSwitch
                   checked={terms.enabled}
-                  onChange={(enabled) => setTerms({ ...terms, enabled })}
+                  onChange={async (enabled) => {
+                    const next = { ...terms, enabled };
+                    setTerms(next);
+                    try {
+                      await api.updateTerms(next);
+                      await refreshUser();
+                      toast.success(isZh ? '已自动保存' : 'Saved');
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
                 />
               </SettingRow>
               <SettingRow label="Version">
@@ -619,29 +629,37 @@ export function AdminPage() {
                   type="text"
                   value={terms.version}
                   onChange={(e) => setTerms({ ...terms, version: e.target.value })}
+                  onBlur={async () => {
+                    try {
+                      await api.updateTerms(terms);
+                      await refreshUser();
+                      toast.success(isZh ? '已自动保存' : 'Saved');
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
                   className="h-8 w-28 rounded-full border border-black/[0.08] bg-transparent px-3 text-right text-xs outline-none dark:border-white/[0.12]"
                 />
               </SettingRow>
               <div className="px-4 py-3.5">
-                <div className="mb-1.5 text-xs text-gray-500">Chinese Content (中文条款)</div>
+                <div className="mb-1.5 text-xs text-gray-500">
+                  {isZh ? '中文条款（失焦自动保存）' : 'Chinese Content (auto-saves on blur)'}
+                </div>
                 <textarea
                   rows={5}
                   value={terms.content_zh}
                   onChange={(e) => setTerms({ ...terms, content_zh: e.target.value })}
+                  onBlur={async () => {
+                    try {
+                      await api.updateTerms(terms);
+                      await refreshUser();
+                      toast.success(isZh ? '已自动保存' : 'Saved');
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
                   className="w-full resize-none border-0 bg-transparent text-[13px] leading-relaxed outline-none"
                 />
-              </div>
-              <div className="flex justify-end px-4 py-3">
-                <PrimaryPillButton
-                  type="button"
-                  onClick={async () => {
-                    await api.updateTerms(terms);
-                    await refreshUser();
-                    toast.success('AI Terms saved');
-                  }}
-                >
-                  Save & Publish
-                </PrimaryPillButton>
               </div>
             </SettingSection>
           </div>
