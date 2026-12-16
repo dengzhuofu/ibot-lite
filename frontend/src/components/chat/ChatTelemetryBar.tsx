@@ -149,7 +149,7 @@ export function ChatTelemetryBar({ messages }: ChatTelemetryBarProps) {
   const ringOffset = ringCircumference * (1 - stats.ctxPct / 100);
 
   return (
-    <div className="mx-auto flex w-full max-w-[48rem] flex-wrap items-center gap-1.5 px-4 pt-1.5 text-[11.5px] text-gray-500 select-none dark:text-gray-400">
+    <div className="mx-auto flex w-full max-w-[48rem] flex-wrap items-center justify-center gap-1.5 px-4 pt-1.5 text-[11.5px] text-gray-500 select-none dark:text-gray-400">
       {/* 1. Session Stats & TPS */}
       <div
         className="relative"
@@ -174,7 +174,7 @@ export function ChatTelemetryBar({ messages }: ChatTelemetryBarProps) {
         </button>
 
         {openCard === 'session' && (
-          <div className="absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl bg-white p-3.5 text-xs text-gray-700 shadow-[0_14px_36px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-200 dark:ring-white/[0.08]">
+          <div className="absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-2xl bg-white p-3.5 text-xs text-gray-700 shadow-[0_14px_36px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-200 dark:ring-white/[0.08]">
             <div className="flex items-center justify-between pb-2.5 text-[12.5px] font-medium text-gray-900 dark:text-white">
               <span className="inline-flex items-center gap-1.5">
                 <Gauge className="size-3.5 opacity-80" strokeWidth={1.8} />
@@ -252,7 +252,7 @@ export function ChatTelemetryBar({ messages }: ChatTelemetryBarProps) {
         </button>
 
         {openCard === 'tokens' && (
-          <div className="absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl bg-white p-3.5 text-xs text-gray-700 shadow-[0_14px_36px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-200 dark:ring-white/[0.08]">
+          <div className="absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-2xl bg-white p-3.5 text-xs text-gray-700 shadow-[0_14px_36px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-200 dark:ring-white/[0.08]">
             <div className="flex items-center justify-between pb-2.5 text-[12.5px] font-medium text-gray-900 dark:text-white">
               <span className="inline-flex items-center gap-1.5">
                 <Database className="size-3.5 opacity-80" strokeWidth={1.8} />
@@ -340,7 +340,7 @@ export function ChatTelemetryBar({ messages }: ChatTelemetryBarProps) {
         </button>
 
         {openCard === 'context' && (
-          <div className="absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl bg-white p-3.5 text-xs text-gray-700 shadow-[0_14px_36px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-200 dark:ring-white/[0.08]">
+          <div className="absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-2xl bg-white p-3.5 text-xs text-gray-700 shadow-[0_14px_36px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-200 dark:ring-white/[0.08]">
             <div className="flex items-center justify-between text-[12.5px]">
               <span className="text-gray-500 dark:text-gray-400">
                 {isZh ? '上下文已用' : 'Context Used'}{' '}
