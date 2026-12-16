@@ -67,3 +67,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Local helper binaries (e.g. cloudflared)
+scripts/bin/

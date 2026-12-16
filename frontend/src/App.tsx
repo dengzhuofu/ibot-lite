@@ -55,7 +55,7 @@ export function App() {
         : 'light';
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Toaster
         position="top-right"
         theme={sonnerTheme}
