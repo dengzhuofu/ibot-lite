@@ -1551,6 +1551,18 @@ export const api = {
       '/api/v1/settings/external-knowledge/test',
       { method: 'POST', body: JSON.stringify(payload) }
     ),
+  testVectorBackend: (payload: {
+    backend: 'pgvector' | 'chroma' | 'milvus' | 'qdrant';
+    chroma_persist_dir?: string;
+    milvus_uri?: string;
+    milvus_token?: string;
+    qdrant_url?: string;
+    qdrant_api_key?: string;
+  }) =>
+    apiRequest<{ ok: boolean; backend: string; elapsed_ms: number; detail?: string; error?: string }>(
+      '/api/v1/settings/rag/test-vector',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
   resetVectorStore: () =>
     apiRequest<{ status: string; deleted_chunks: number }>('/api/v1/settings/rag/reset-vectors', {
       method: 'POST',

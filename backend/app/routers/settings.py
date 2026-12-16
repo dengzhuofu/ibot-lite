@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_operation_log
@@ -231,6 +232,15 @@ class ExternalKnowledgeTestPayload(BaseModel):
     timeout: int = 10
 
 
+class VectorTestPayload(BaseModel):
+    backend: Literal["pgvector", "chroma", "milvus", "qdrant"]
+    chroma_persist_dir: str = ""
+    milvus_uri: str = ""
+    milvus_token: str = ""
+    qdrant_url: str = ""
+    qdrant_api_key: str = ""
+
+
 class ConfigImportPayload(BaseModel):
     config: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
@@ -324,6 +334,136 @@ async def test_external_knowledge_source(
             return {"ok": ok, "status_code": resp.status_code, "elapsed_ms": elapsed_ms, "preview": preview}
     except Exception as exc:
         return {"ok": False, "status_code": 0, "elapsed_ms": 0, "error": str(exc)}
+
+
+@router.post("/rag/test-vector")
+async def test_vector_backend(
+    body: VectorTestPayload,
+    _admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Actively probe connectivity to pgvector, ChromaDB, Milvus, or Qdrant."""
+    started = time.perf_counter()
+    backend = body.backend
+
+    if backend == "pgvector":
+        try:
+            ver_row = (
+                await db.execute(text("SELECT extversion FROM pg_extension WHERE extname = 'vector'"))
+            ).scalar_one_or_none()
+            chunk_count = (await db.execute(select(func.count(DocumentChunk.id)))).scalar_one() or 0
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            if not ver_row:
+                return {
+                    "ok": False,
+                    "backend": backend,
+                    "elapsed_ms": elapsed_ms,
+                    "error": "PostgreSQL connected, but 'vector' (pgvector) extension is not installed.",
+                }
+            return {
+                "ok": True,
+                "backend": backend,
+                "elapsed_ms": elapsed_ms,
+                "detail": f"pgvector v{ver_row} · {chunk_count} chunks",
+            }
+        except Exception as exc:
+            return {"ok": False, "backend": backend, "elapsed_ms": 0, "error": str(exc)}
+
+    if backend == "chroma":
+        def _test_chroma() -> str:
+            from pathlib import Path
+            import chromadb
+            from app.core.config import BACKEND_ROOT
+
+            persist_dir = body.chroma_persist_dir.strip() or str(
+                (BACKEND_ROOT.parent / "data" / "chroma").resolve()
+            )
+            Path(persist_dir).mkdir(parents=True, exist_ok=True)
+            client = chromadb.PersistentClient(path=persist_dir)
+            cols = client.list_collections()
+            return f"ChromaDB ({len(cols)} collections)"
+
+        try:
+            detail = await asyncio.to_thread(_test_chroma)
+            return {
+                "ok": True,
+                "backend": backend,
+                "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                "detail": detail,
+            }
+        except Exception as exc:
+            return {"ok": False, "backend": backend, "elapsed_ms": 0, "error": str(exc)}
+
+    if backend == "milvus":
+        uri = body.milvus_uri.strip()
+        if not uri:
+            return {"ok": False, "backend": backend, "elapsed_ms": 0, "error": "Milvus URI is required."}
+
+        def _test_milvus() -> str:
+            from pymilvus import MilvusClient
+
+            client = MilvusClient(uri=uri, token=body.milvus_token.strip() or None, timeout=5.0)
+            try:
+                cols = client.list_collections()
+                return f"Milvus connected · {len(cols)} collections"
+            finally:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+
+        try:
+            detail = await asyncio.wait_for(asyncio.to_thread(_test_milvus), timeout=8.0)
+            return {
+                "ok": True,
+                "backend": backend,
+                "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                "detail": detail,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "backend": backend,
+                "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                "error": str(exc) or "Milvus connection timed out",
+            }
+
+    if backend == "qdrant":
+        url = body.qdrant_url.strip()
+        if not url:
+            return {"ok": False, "backend": backend, "elapsed_ms": 0, "error": "Qdrant URL is required."}
+
+        def _test_qdrant() -> str:
+            from qdrant_client import QdrantClient
+
+            client = QdrantClient(url=url, api_key=body.qdrant_api_key.strip() or None, timeout=5.0)
+            try:
+                res = client.get_collections()
+                cols = getattr(res, "collections", []) or []
+                return f"Qdrant connected · {len(cols)} collections"
+            finally:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+
+        try:
+            detail = await asyncio.wait_for(asyncio.to_thread(_test_qdrant), timeout=8.0)
+            return {
+                "ok": True,
+                "backend": backend,
+                "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                "detail": detail,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "backend": backend,
+                "elapsed_ms": int((time.perf_counter() - started) * 1000),
+                "error": str(exc) or "Qdrant connection timed out",
+            }
+
+    return {"ok": False, "backend": backend, "elapsed_ms": 0, "error": "Unsupported backend"}
 
 
 @router.post("/rag/reset-vectors")

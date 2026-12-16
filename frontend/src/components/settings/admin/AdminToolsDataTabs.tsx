@@ -45,27 +45,104 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
   const { locale, t } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [resetOpen, setResetOpen] = useState(false);
+  const [testingBackend, setTestingBackend] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<
+    Record<string, { ok: boolean; text: string }>
+  >({});
+
+  const runVectorTest = async (backend: 'pgvector' | 'chroma' | 'milvus' | 'qdrant') => {
+    setTestingBackend(backend);
+    try {
+      const res = await api.testVectorBackend({
+        backend,
+        chroma_persist_dir: String(section.chroma_persist_dir || ''),
+        milvus_uri: String(section.milvus_uri || ''),
+        milvus_token: String(section.milvus_token || ''),
+        qdrant_url: String(section.qdrant_url || ''),
+        qdrant_api_key: String(section.qdrant_api_key || ''),
+      });
+      if (res.ok) {
+        const msg = `${res.detail || 'Connected'} (${res.elapsed_ms}ms)`;
+        setTestResults((p) => ({ ...p, [backend]: { ok: true, text: msg } }));
+        toast.success(`${backend}: ${msg}`);
+      } else {
+        const msg = res.error || (isZh ? '连接失败' : 'Connection failed');
+        setTestResults((p) => ({ ...p, [backend]: { ok: false, text: msg } }));
+        toast.error(`${backend}: ${msg}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setTestResults((p) => ({ ...p, [backend]: { ok: false, text: msg } }));
+      toast.error(msg);
+    } finally {
+      setTestingBackend(null);
+    }
+  };
+
+  const renderTestBadge = (backend: string) => {
+    const r = testResults[backend];
+    if (!r) return null;
+    return (
+      <div
+        className={`px-4 py-1.5 text-[11px] ${
+          r.ok
+            ? 'bg-emerald-500/8 text-emerald-700 dark:text-emerald-300'
+            : 'bg-red-500/8 text-red-600 dark:text-red-400'
+        }`}
+      >
+        {r.ok ? '✓ ' : '✕ '}
+        {r.text}
+      </div>
+    );
+  };
+
+  const selectedBackend = String(section.vector_db || 'pgvector') as
+    | 'pgvector'
+    | 'chroma'
+    | 'milvus'
+    | 'qdrant';
 
   return (
     <div className="space-y-5">
       <SettingSection
         title={isZh ? '向量数据库后端' : 'Vector Database Backends'}
-        description={isZh ? '保留 4 大企业向量库：PostgreSQL pgvector、ChromaDB、Milvus、Qdrant' : 'Retained backends: PostgreSQL pgvector, ChromaDB, Milvus, Qdrant'}
+        description={isZh ? '保留 4 大企业向量库：PostgreSQL pgvector、ChromaDB、Milvus、Qdrant（可实时测试连通性）' : 'Retained backends: PostgreSQL pgvector, ChromaDB, Milvus, Qdrant'}
       >
         <SettingRow label={isZh ? '默认向量数据库' : 'Default Vector Backend'}>
-          <PillSelect
-            value={String(section.vector_db || 'pgvector')}
-            onChange={(v) => onChange('vector_db', v)}
-            options={[
-              { value: 'pgvector', label: 'PostgreSQL pgvector' },
-              { value: 'chroma', label: 'ChromaDB' },
-              { value: 'milvus', label: 'Milvus' },
-              { value: 'qdrant', label: 'Qdrant' },
-            ]}
-          />
-        </SettingRow>
-        <SettingRow label="Milvus URI / Token">
           <div className="flex items-center gap-2">
+            <PillSelect
+              value={selectedBackend}
+              onChange={(v) => onChange('vector_db', v)}
+              options={[
+                { value: 'pgvector', label: 'PostgreSQL pgvector' },
+                { value: 'chroma', label: 'ChromaDB' },
+                { value: 'milvus', label: 'Milvus' },
+                { value: 'qdrant', label: 'Qdrant' },
+              ]}
+            />
+            <SecondaryPillButton
+              type="button"
+              disabled={testingBackend !== null}
+              onClick={() => runVectorTest(selectedBackend)}
+            >
+              <CheckCircle2 className="size-3.5" />
+              <span>
+                {testingBackend === selectedBackend
+                  ? isZh
+                    ? '测试中...'
+                    : 'Testing...'
+                  : isZh
+                    ? '测试当前后端'
+                    : 'Test'}
+              </span>
+            </SecondaryPillButton>
+          </div>
+        </SettingRow>
+        {(selectedBackend === 'pgvector' || selectedBackend === 'chroma') &&
+          renderTestBadge(selectedBackend)}
+
+        <SettingRow label="Milvus URI / Token">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <input
               value={String(section.milvus_uri || '')}
               onChange={(e) => onChange('milvus_uri', e.target.value)}
@@ -77,12 +154,27 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
               value={String(section.milvus_token || '')}
               onChange={(e) => onChange('milvus_token', e.target.value)}
               placeholder="Token"
-              className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-24 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
             />
+            <SecondaryPillButton
+              type="button"
+              disabled={testingBackend !== null}
+              onClick={() => runVectorTest('milvus')}
+            >
+              {testingBackend === 'milvus'
+                ? isZh
+                  ? '测试中...'
+                  : 'Testing...'
+                : isZh
+                  ? '测试连接'
+                  : 'Test'}
+            </SecondaryPillButton>
           </div>
         </SettingRow>
+        {renderTestBadge('milvus')}
+
         <SettingRow label="Qdrant URL / API Key">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <input
               value={String(section.qdrant_url || '')}
               onChange={(e) => onChange('qdrant_url', e.target.value)}
@@ -94,10 +186,24 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
               value={String(section.qdrant_api_key || '')}
               onChange={(e) => onChange('qdrant_api_key', e.target.value)}
               placeholder="API Key"
-              className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-24 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
             />
+            <SecondaryPillButton
+              type="button"
+              disabled={testingBackend !== null}
+              onClick={() => runVectorTest('qdrant')}
+            >
+              {testingBackend === 'qdrant'
+                ? isZh
+                  ? '测试中...'
+                  : 'Testing...'
+                : isZh
+                  ? '测试连接'
+                  : 'Test'}
+            </SecondaryPillButton>
           </div>
         </SettingRow>
+        {renderTestBadge('qdrant')}
       </SettingSection>
 
       <SettingSection
