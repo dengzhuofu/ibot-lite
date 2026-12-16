@@ -21,9 +21,9 @@ export interface AdminSectionProps {
 }
 
 const inputCls =
-  'h-8 w-64 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none focus:border-[#0e385f]/40 dark:border-white/[0.12]';
+  'h-8 w-64 rounded-xl bg-black/[0.04] px-3 text-xs outline-none transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09]';
 const smallNumCls =
-  'h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none focus:border-[#0e385f]/40 dark:border-white/[0.12]';
+  'h-8 w-28 rounded-xl bg-black/[0.04] px-3 text-xs outline-none transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09]';
 
 /* ============================================================================
  * 1. Admin -> General (Feature flags, Banners, Default UI, I18n, Event Webhooks)
@@ -70,6 +70,7 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
     { key: 'enable_memory_system_context', zh: '自动注入记忆上下文', en: 'Inject Memories into System Context' },
     { key: 'enable_folders', zh: '对话文件夹 (Folders)', en: 'Folders' },
     { key: 'enable_message_rating', zh: '回复点赞/点踩评分', en: 'Message Rating' },
+    { key: 'enable_chat_telemetry', zh: '对话性能与上下文统计栏 (TPS / 缓存 / 上下文)', en: 'Chat Telemetry Bar (TPS / Cache / Context)' },
     { key: 'enable_skill_lazy_loading', zh: '技能按需懒加载 (Skill Lazy Loading)', en: 'Skill Lazy Loading' },
     { key: 'enable_user_webhooks', zh: '允许个人 Webhook 通知', en: 'User Webhooks' },
     { key: 'enable_user_status', zh: '用户在线状态', en: 'User Status' },

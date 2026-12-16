@@ -30,6 +30,7 @@ export interface PublicConfig {
     memories?: boolean;
     folders?: boolean;
     message_rating?: boolean;
+    chat_telemetry?: boolean;
     user_webhooks?: boolean;
     direct_connections?: boolean;
     direct_integrations?: boolean;
@@ -660,6 +661,8 @@ export async function* streamChatCompletion(
     web_search_engine?: string | null;
     knowledge_ids?: string[];
     skill_ids?: string[];
+    tool_ids?: string[];
+    mcp_server_ids?: string[];
     attachments?: { id?: string; filename: string; size_bytes?: number }[];
     history_messages?: { role: string; content: string }[];
   },

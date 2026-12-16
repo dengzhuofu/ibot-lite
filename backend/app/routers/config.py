@@ -74,6 +74,7 @@ async def get_public_config(db: AsyncSession = Depends(get_db)):
             "memories": bool(general.get("enable_memories", True)),
             "folders": bool(general.get("enable_folders", True)),
             "message_rating": bool(general.get("enable_message_rating", True)),
+            "chat_telemetry": bool(general.get("enable_chat_telemetry", True)),
             "user_webhooks": bool(general.get("enable_user_webhooks", True)),
             "direct_connections": bool(general.get("enable_direct_connections", False)),
             "direct_integrations": bool(

@@ -11,9 +11,11 @@ import {
   Paperclip,
   Pin,
   PinOff,
+  Plug,
   Plus,
   Search,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useChatStore } from '@/stores/chat';
@@ -39,6 +41,10 @@ interface MessageInputProps {
   onToggleKb: (id: string) => void;
   selectedSkillIds: string[];
   onToggleSkill: (id: string) => void;
+  selectedToolIds: string[];
+  onToggleTool: (id: string) => void;
+  selectedMcpIds: string[];
+  onToggleMcp: (id: string) => void;
   webSearch: boolean;
   onToggleWebSearch: () => void;
   webEngine: 'tavily' | 'searxng';
@@ -59,17 +65,31 @@ export function MessageInput({
   onToggleKb,
   selectedSkillIds,
   onToggleSkill,
+  selectedToolIds,
+  onToggleTool,
+  selectedMcpIds,
+  onToggleMcp,
   webSearch,
   onToggleWebSearch,
   webEngine,
   onChangeWebEngine,
 }: MessageInputProps) {
-  const { models, modelGroups, selectedModelId, setSelectedModelId, knowledgeBases, skills, prompts } =
-    useChatStore();
-  const { temporaryChat, pinnedModelIds, togglePinnedModel, t } = useUiStore();
+  const {
+    models,
+    modelGroups,
+    selectedModelId,
+    setSelectedModelId,
+    knowledgeBases,
+    skills,
+    prompts,
+    tools,
+    mcpServers,
+  } = useChatStore();
+  const { temporaryChat, pinnedModelIds, togglePinnedModel, locale, t } = useUiStore();
+  const isZh = locale === 'zh-CN';
 
   const [inputMenuOpen, setInputMenuOpen] = useState(false);
-  const [inputMenuTab, setInputMenuTab] = useState<'root' | 'context' | 'knowledge' | 'skills'>('root');
+  const [inputMenuTab, setInputMenuTab] = useState<'root' | 'context' | 'knowledge' | 'skills' | 'tools'>('root');
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
   const [slashPickerOpen, setSlashPickerOpen] = useState(false);
@@ -269,8 +289,12 @@ export function MessageInput({
             onChange={(e) => onUploadFiles(e.target.files)}
           />
 
-          {/* Selected Attachments / KB / Skills chips */}
-          {(attachments.length > 0 || selectedKbIds.length > 0 || selectedSkillIds.length > 0) && (
+          {/* Selected Attachments / KB / Skills / Tools chips */}
+          {(attachments.length > 0 ||
+            selectedKbIds.length > 0 ||
+            selectedSkillIds.length > 0 ||
+            selectedToolIds.length > 0 ||
+            selectedMcpIds.length > 0) && (
             <div className="mb-1.5 flex flex-wrap gap-1.5 px-2">
               {attachments.map((f) => (
                 <span
@@ -313,6 +337,36 @@ export function MessageInput({
                     <Sparkles className="size-3" />
                     <span>/{sk?.command || skId}</span>
                     <button type="button" onClick={() => onToggleSkill(skId)}>
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                );
+              })}
+              {selectedMcpIds.map((mcpId) => {
+                const srv = mcpServers.find((m) => m.id === mcpId);
+                return (
+                  <span
+                    key={mcpId}
+                    className="inline-flex items-center gap-1 rounded-full bg-violet-500/12 px-2.5 py-0.5 text-xs text-violet-700 dark:bg-violet-400/15 dark:text-violet-300"
+                  >
+                    <Plug className="size-3" />
+                    <span className="max-w-[140px] truncate">{srv?.name || mcpId}</span>
+                    <button type="button" onClick={() => onToggleMcp(mcpId)}>
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                );
+              })}
+              {selectedToolIds.map((toolId) => {
+                const tl = tools.find((item) => item.id === toolId);
+                return (
+                  <span
+                    key={toolId}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-xs text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                  >
+                    <Wrench className="size-3" />
+                    <span className="max-w-[140px] truncate">{tl?.name || toolId}</span>
+                    <button type="button" onClick={() => onToggleTool(toolId)}>
                       <X className="size-3" />
                     </button>
                   </span>
@@ -392,6 +446,25 @@ export function MessageInput({
                             <span>{t('chat.addContext')}</span>
                           </span>
                           <ChevronRight className="size-3.5 text-gray-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setInputMenuTab('tools')}
+                          className="flex h-[1.85rem] w-full items-center justify-between rounded-xl px-2 text-left hover:bg-gray-100/70 dark:hover:bg-white/[0.06]"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Wrench className="size-3.5 shrink-0" />
+                            <span>{isZh ? '工具 (工作空间)' : 'Workspace Tools'}</span>
+                          </span>
+                          <span className="flex items-center gap-1 text-gray-400">
+                            {selectedToolIds.length + selectedMcpIds.length > 0 && (
+                              <span className="rounded-full bg-[#0e385f]/10 px-1.5 text-[10px] text-[#0e385f] dark:bg-[#2a689e]/25 dark:text-[#84bdf0]">
+                                {selectedToolIds.length + selectedMcpIds.length}
+                              </span>
+                            )}
+                            <ChevronRight className="size-3.5" />
+                          </span>
                         </button>
 
                         <div className="mx-1 my-1 h-px bg-gray-100 dark:bg-white/[0.08]" />
@@ -559,6 +632,86 @@ export function MessageInput({
                         </div>
                       </div>
                     )}
+
+                    {inputMenuTab === 'tools' && (
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => setInputMenuTab('root')}
+                          className="flex h-[1.85rem] w-full items-center gap-1.5 rounded-xl px-2 text-left text-gray-500 hover:bg-gray-100/70 dark:hover:bg-white/[0.06]"
+                        >
+                          <ChevronLeft className="size-3.5" />
+                          <span>{isZh ? '工作空间工具' : 'Workspace Tools'}</span>
+                        </button>
+                        <div className="max-h-56 space-y-1 overflow-y-auto">
+                          {mcpServers.length === 0 && tools.length === 0 ? (
+                            <div className="px-3 py-3 text-xs text-gray-400">
+                              {isZh
+                                ? '暂无可访问的工具，请在工作空间中配置'
+                                : 'No accessible tools configured in Workspace'}
+                            </div>
+                          ) : (
+                            <>
+                              {mcpServers.length > 0 && (
+                                <div>
+                                  <div className="px-2 py-1 text-[10.5px] text-gray-400">
+                                    {isZh ? 'MCP 服务' : 'MCP Servers'}
+                                  </div>
+                                  {mcpServers.map((srv) => {
+                                    const active = selectedMcpIds.includes(srv.id);
+                                    return (
+                                      <button
+                                        key={srv.id}
+                                        type="button"
+                                        onClick={() => onToggleMcp(srv.id)}
+                                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs hover:bg-gray-100/70 dark:hover:bg-white/[0.06]"
+                                      >
+                                        <span className="flex min-w-0 items-center gap-1.5">
+                                          <Plug className="size-3 shrink-0 text-violet-500" />
+                                          <span className="truncate">{srv.name}</span>
+                                          <span className="shrink-0 text-[10px] text-gray-400">
+                                            ({srv.cached_tools?.length || 0})
+                                          </span>
+                                        </span>
+                                        {active && (
+                                          <Check className="size-3.5 shrink-0 text-[#0e385f] dark:text-[#84bdf0]" />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              {tools.length > 0 && (
+                                <div>
+                                  <div className="px-2 py-1 text-[10.5px] text-gray-400">
+                                    {isZh ? '自定义工具' : 'Custom Tools'}
+                                  </div>
+                                  {tools.map((tl) => {
+                                    const active = selectedToolIds.includes(tl.id);
+                                    return (
+                                      <button
+                                        key={tl.id}
+                                        type="button"
+                                        onClick={() => onToggleTool(tl.id)}
+                                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs hover:bg-gray-100/70 dark:hover:bg-white/[0.06]"
+                                      >
+                                        <span className="flex min-w-0 items-center gap-1.5">
+                                          <Wrench className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                          <span className="truncate">{tl.name}</span>
+                                        </span>
+                                        {active && (
+                                          <Check className="size-3.5 shrink-0 text-[#0e385f] dark:text-[#84bdf0]" />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -602,6 +755,20 @@ export function MessageInput({
                   >
                     <Sparkles className="size-3.5" strokeWidth={1.75} />
                     <span>{selectedSkillIds.length}</span>
+                  </button>
+                )}
+                {selectedToolIds.length + selectedMcpIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInputMenuTab('tools');
+                      setInputMenuOpen(true);
+                    }}
+                    title={isZh ? '已挂载工具' : 'Active Tools'}
+                    className="flex items-center gap-1 rounded-full px-2 py-1 text-xs text-gray-600 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                  >
+                    <Wrench className="size-3.5" strokeWidth={1.75} />
+                    <span>{selectedToolIds.length + selectedMcpIds.length}</span>
                   </button>
                 )}
               </div>

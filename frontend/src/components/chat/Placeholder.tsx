@@ -16,6 +16,10 @@ interface PlaceholderProps {
   onToggleKb: (id: string) => void;
   selectedSkillIds: string[];
   onToggleSkill: (id: string) => void;
+  selectedToolIds: string[];
+  onToggleTool: (id: string) => void;
+  selectedMcpIds: string[];
+  onToggleMcp: (id: string) => void;
   webSearch: boolean;
   onToggleWebSearch: () => void;
   webEngine: 'tavily' | 'searxng';

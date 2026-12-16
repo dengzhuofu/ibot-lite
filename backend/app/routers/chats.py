@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import time
 import uuid
 from typing import Any
 
@@ -12,17 +14,21 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import get_user_group_ids, has_access
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.security import get_verified_user
 from app.models.auth import User
 from app.models.base import epoch_now
 from app.models.chat import Chat, ChatMessage, Folder, SharedChat
+from app.models.extensions import McpServer, ToolRecord
 from app.services.chat_engine import (
     build_enriched_system_prompt,
     compact_conversation_messages,
     resolve_upstream_target,
     stream_openai_completion,
 )
+from app.services.mcp_client import invoke_mcp_tool
+from app.services.python_runner import execute_python_tool
 
 router = APIRouter()
 
@@ -59,6 +65,7 @@ class CompletionRequest(BaseModel):
     web_search_engine: str | None = None
     knowledge_ids: list[str] = Field(default_factory=list)
     skill_ids: list[str] = Field(default_factory=list)
+    tool_ids: list[str] = Field(default_factory=list)
     mcp_server_ids: list[str] = Field(default_factory=list)
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
@@ -695,6 +702,132 @@ async def stream_chat_completion(
     chat_title_out = chat.title if chat else "Temporary Chat"
     user_id_str = user.id
 
+    # Resolve accessible Workspace Python Tools & MCP Servers
+    merged_tool_ids = list(
+        dict.fromkeys((custom_model.tool_ids if custom_model else []) + body.tool_ids)
+    )
+    merged_mcp_ids = list(
+        dict.fromkeys((custom_model.mcp_server_ids if custom_model else []) + body.mcp_server_ids)
+    )
+    openai_tools: list[dict[str, Any]] = []
+    tool_dispatch: dict[str, dict[str, Any]] = {}
+
+    if merged_tool_ids or merged_mcp_ids:
+        user_group_ids = await get_user_group_ids(db, user.id)
+        if merged_tool_ids:
+            tool_rows = (
+                await db.execute(
+                    select(ToolRecord).where(
+                        ToolRecord.id.in_(merged_tool_ids),
+                        ToolRecord.is_active.is_(True),
+                    )
+                )
+            ).scalars().all()
+            for tr in tool_rows:
+                if not has_access(user, tr.user_id, tr.access_grants, user_group_ids, "read"):
+                    continue
+                for spec in tr.specs or []:
+                    method_name = str(spec.get("name") or "").strip()
+                    if not method_name:
+                        continue
+                    safe_fn = re.sub(r"[^a-zA-Z0-9_-]", "_", f"tool_{tr.id[:6]}_{method_name}")[:64]
+                    param_names = [str(p) for p in (spec.get("parameters") or [])]
+                    props = {p: {"type": "string"} for p in param_names}
+                    openai_tools.append(
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": safe_fn,
+                                "description": (spec.get("description") or f"{tr.name}.{method_name}")[:512],
+                                "parameters": {
+                                    "type": "object",
+                                    "properties": props,
+                                    "required": param_names,
+                                },
+                            },
+                        }
+                    )
+                    tool_dispatch[safe_fn] = {
+                        "kind": "python",
+                        "code": tr.code,
+                        "method": method_name,
+                        "valves": tr.valves or {},
+                        "label": f"{tr.name}.{method_name}",
+                    }
+
+        if merged_mcp_ids:
+            mcp_rows = (
+                await db.execute(
+                    select(McpServer).where(
+                        McpServer.id.in_(merged_mcp_ids),
+                        McpServer.is_active.is_(True),
+                    )
+                )
+            ).scalars().all()
+            for srv in mcp_rows:
+                if not has_access(user, srv.created_by, srv.access_grants, user_group_ids, "read"):
+                    continue
+                token_str = srv.auth_token or ""
+                extra_headers = dict(srv.headers or {})
+                if srv.auth_type == "none":
+                    token_str = ""
+                for mt in srv.cached_tools or []:
+                    t_name = str(mt.get("name") or "").strip()
+                    if not t_name:
+                        continue
+                    safe_fn = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp_{srv.id[:6]}_{t_name}")[:64]
+                    schema = mt.get("inputSchema") or mt.get("parameters") or {"type": "object", "properties": {}}
+                    openai_tools.append(
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": safe_fn,
+                                "description": str(mt.get("description") or f"{srv.name}:{t_name}")[:512],
+                                "parameters": schema,
+                            },
+                        }
+                    )
+                    tool_dispatch[safe_fn] = {
+                        "kind": "mcp",
+                        "url": srv.url,
+                        "tool_name": t_name,
+                        "auth_token": token_str,
+                        "headers": extra_headers,
+                        "label": f"{srv.name}:{t_name}",
+                    }
+
+    def _est_tokens(text_val: str) -> int:
+        if not text_val:
+            return 0
+        return max(1, int(len(text_val) / 3.2))
+
+    system_tokens_est = sum(
+        _est_tokens(str(m.get("content", ""))) for m in conv_messages if m.get("role") == "system"
+    )
+    messages_tokens_est = sum(
+        _est_tokens(str(m.get("content", ""))) for m in conv_messages if m.get("role") != "system"
+    )
+    tools_tokens_est = (
+        _est_tokens(json.dumps(openai_tools, ensure_ascii=False)) if openai_tools else 0
+    )
+    context_window = int(
+        merged_params.get("num_ctx")
+        or merged_params.get("context_length")
+        or merged_params.get("max_context_tokens")
+        or 131072
+    )
+
+    def _extract_cached_tokens(u: dict[str, Any]) -> int:
+        if not isinstance(u, dict):
+            return 0
+        details = u.get("prompt_tokens_details")
+        if isinstance(details, dict) and details.get("cached_tokens") is not None:
+            return int(details.get("cached_tokens") or 0)
+        for key in ("prompt_cache_hit_tokens", "cache_read_input_tokens", "cached_tokens"):
+            if u.get(key) is not None:
+                return int(u.get(key) or 0)
+        return 0
+
     async def event_stream():
         def sse(data: dict) -> str:
             return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -713,28 +846,183 @@ async def stream_chat_completion(
 
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
-        usage: dict[str, Any] = {}
+        recorded_tool_calls: list[dict[str, Any]] = []
+        working_messages = list(conv_messages)
 
-        async for ev in stream_openai_completion(
-            conn=conn,
-            upstream_model=upstream_model,
-            messages=conv_messages,
-            params=merged_params,
-        ):
-            if ev["type"] == "delta":
-                content_parts.append(ev["content"])
-                yield sse(ev)
-            elif ev["type"] == "reasoning":
-                reasoning_parts.append(ev["content"])
-                yield sse(ev)
-            elif ev["type"] == "usage":
-                usage = ev["usage"]
-                yield sse(ev)
-            elif ev["type"] == "error":
-                content_parts.append(f"\n\n> Error: {ev['message']}")
-                yield sse(ev)
-            elif ev["type"] == "done":
+        total_prompt_tokens = 0
+        total_cached_tokens = 0
+        total_completion_tokens = 0
+        total_model_ms = 0.0
+        total_tool_ms = 0.0
+        total_gen_sec = 0.0
+        ttft_samples: list[float] = []
+        steps_count = 0
+        max_steps = 6
+
+        for _step in range(max_steps):
+            steps_count += 1
+            step_start = time.perf_counter()
+            first_tok_ts: float | None = None
+            step_usage: dict[str, Any] = {}
+            step_content_parts: list[str] = []
+            pending_calls: dict[int, dict[str, str]] = {}
+            had_error = False
+
+            async for ev in stream_openai_completion(
+                conn=conn,
+                upstream_model=upstream_model,
+                messages=working_messages,
+                params=merged_params,
+                tools=openai_tools or None,
+            ):
+                if ev["type"] == "delta":
+                    if first_tok_ts is None:
+                        first_tok_ts = time.perf_counter()
+                    step_content_parts.append(ev["content"])
+                    content_parts.append(ev["content"])
+                    yield sse(ev)
+                elif ev["type"] == "reasoning":
+                    if first_tok_ts is None:
+                        first_tok_ts = time.perf_counter()
+                    reasoning_parts.append(ev["content"])
+                    yield sse(ev)
+                elif ev["type"] == "tool_calls":
+                    if first_tok_ts is None:
+                        first_tok_ts = time.perf_counter()
+                    for tc in ev.get("tool_calls") or []:
+                        idx = int(tc.get("index", 0))
+                        entry = pending_calls.setdefault(
+                            idx, {"id": tc.get("id") or f"call_{steps_count}_{idx}", "name": "", "arguments": ""}
+                        )
+                        if tc.get("id"):
+                            entry["id"] = tc["id"]
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["name"] += fn["name"]
+                        if fn.get("arguments"):
+                            entry["arguments"] += fn["arguments"]
+                elif ev["type"] == "usage":
+                    step_usage = ev["usage"] or {}
+                elif ev["type"] == "error":
+                    had_error = True
+                    content_parts.append(f"\n\n> Error: {ev['message']}")
+                    yield sse(ev)
+                elif ev["type"] == "done":
+                    break
+
+            step_end = time.perf_counter()
+            step_elapsed_ms = (step_end - step_start) * 1000.0
+            total_model_ms += step_elapsed_ms
+            if first_tok_ts is not None:
+                ttft_samples.append((first_tok_ts - step_start) * 1000.0)
+                total_gen_sec += max(0.05, step_end - first_tok_ts)
+            else:
+                total_gen_sec += max(0.05, step_elapsed_ms / 1000.0)
+
+            p_tok = int(step_usage.get("prompt_tokens") or 0)
+            c_tok = int(step_usage.get("completion_tokens") or 0)
+            cached_tok = _extract_cached_tokens(step_usage)
+            if p_tok == 0 and steps_count == 1:
+                p_tok = system_tokens_est + tools_tokens_est + messages_tokens_est
+            if c_tok == 0 and step_content_parts:
+                c_tok = _est_tokens("".join(step_content_parts))
+            total_prompt_tokens += p_tok
+            total_cached_tokens += min(cached_tok, p_tok)
+            total_completion_tokens += c_tok
+
+            if had_error or not pending_calls or not tool_dispatch:
                 break
+
+            # Execute requested tool calls and continue the loop
+            ordered_calls = [pending_calls[k] for k in sorted(pending_calls.keys())]
+            working_messages.append(
+                {
+                    "role": "assistant",
+                    "content": "".join(step_content_parts) or None,
+                    "tool_calls": [
+                        {
+                            "id": c["id"],
+                            "type": "function",
+                            "function": {"name": c["name"], "arguments": c["arguments"] or "{}"},
+                        }
+                        for c in ordered_calls
+                    ],
+                }
+            )
+
+            for c in ordered_calls:
+                spec = tool_dispatch.get(c["name"])
+                t0 = time.perf_counter()
+                try:
+                    args = json.loads(c["arguments"]) if c["arguments"] else {}
+                    if not isinstance(args, dict):
+                        args = {}
+                except Exception:
+                    args = {}
+
+                if spec is None:
+                    tool_result_str = f"Error: unknown tool '{c['name']}'"
+                elif spec["kind"] == "python":
+                    try:
+                        res = await execute_python_tool(
+                            spec["code"], spec["method"], args, spec.get("valves")
+                        )
+                        tool_result_str = (
+                            res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, default=str)
+                        )
+                    except Exception as exc:
+                        tool_result_str = f"Tool execution error: {exc}"
+                else:
+                    try:
+                        res = await invoke_mcp_tool(
+                            spec["url"],
+                            spec["tool_name"],
+                            args,
+                            auth_token=spec["auth_token"],
+                            extra_headers=spec["headers"],
+                        )
+                        tool_result_str = (
+                            res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, default=str)
+                        )
+                    except Exception as exc:
+                        tool_result_str = f"MCP tool error: {exc}"
+
+                t_elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                total_tool_ms += t_elapsed_ms
+                recorded_tool_calls.append(
+                    {
+                        "id": c["id"],
+                        "name": spec["label"] if spec else c["name"],
+                        "arguments": args,
+                        "duration_ms": round(t_elapsed_ms, 1),
+                    }
+                )
+                working_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": c["id"],
+                        "content": tool_result_str[:8000],
+                    }
+                )
+
+        avg_ttft_ms = round(sum(ttft_samples) / len(ttft_samples), 1) if ttft_samples else round(total_model_ms, 1)
+        tps = round(total_completion_tokens / total_gen_sec, 1) if total_gen_sec > 0 and total_completion_tokens > 0 else 0.0
+        usage: dict[str, Any] = {
+            "prompt_tokens": total_prompt_tokens,
+            "cached_tokens": total_cached_tokens,
+            "completion_tokens": total_completion_tokens,
+            "total_tokens": total_prompt_tokens + total_completion_tokens,
+            "steps": steps_count,
+            "ttft_ms": avg_ttft_ms,
+            "model_time_ms": round(total_model_ms, 1),
+            "tool_time_ms": round(total_tool_ms, 1),
+            "tps": tps,
+            "context_window": context_window,
+            "system_tokens": system_tokens_est,
+            "tools_tokens": tools_tokens_est,
+            "messages_tokens": messages_tokens_est + total_completion_tokens,
+        }
+        yield sse({"type": "usage", "usage": usage})
 
         full_content = "".join(content_parts)
         full_reasoning = "".join(reasoning_parts) or None
@@ -748,6 +1036,7 @@ async def stream_chat_completion(
                     msg_row.content = full_content
                     msg_row.reasoning = full_reasoning
                     msg_row.sources = sources
+                    msg_row.tool_calls = recorded_tool_calls
                     msg_row.usage = usage
                     msg_row.done = True
                     msg_row.updated_at = epoch_now()

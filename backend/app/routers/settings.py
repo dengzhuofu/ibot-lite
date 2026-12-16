@@ -54,6 +54,7 @@ def get_system_settings_defaults() -> dict[str, dict[str, Any]]:
             "enable_memory_system_context": True,
             "enable_folders": True,
             "enable_message_rating": True,
+            "enable_chat_telemetry": True,
             "enable_skill_lazy_loading": True,
             "enable_user_webhooks": True,
             "enable_user_status": True,

@@ -6,11 +6,13 @@ import {
   type ChatSummary,
   type FolderItem,
   type KnowledgeBaseItem,
+  type McpServerItem,
   type ModelGroupItem,
   type ModelItem,
   type NotificationItem,
   type PromptItem,
   type SkillItem,
+  type ToolItem,
 } from '@/api/client';
 
 interface ChatState {
@@ -25,6 +27,8 @@ interface ChatState {
   knowledgeBases: KnowledgeBaseItem[];
   skills: SkillItem[];
   prompts: PromptItem[];
+  tools: ToolItem[];
+  mcpServers: McpServerItem[];
   channels: ChannelItem[];
   notifications: NotificationItem[];
   unreadNotifications: number;
@@ -53,6 +57,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   knowledgeBases: [],
   skills: [],
   prompts: [],
+  tools: [],
+  mcpServers: [],
   channels: [],
   notifications: [],
   unreadNotifications: 0,
@@ -66,18 +72,31 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setSearchModalOpen: (open) => set({ searchModalOpen: open }),
 
   loadWorkspaceMeta: async () => {
-    const [models, modelGroups, chats, folders, knowledgeBases, skills, prompts, channels, notif] =
-      await Promise.all([
-        api.listModels().catch(() => [] as ModelItem[]),
-        api.listModelGroups().catch(() => [] as ModelGroupItem[]),
-        api.listChats().catch(() => [] as ChatSummary[]),
-        api.listFolders().catch(() => [] as FolderItem[]),
-        api.listKnowledge().catch(() => [] as KnowledgeBaseItem[]),
-        api.listSkills().catch(() => [] as SkillItem[]),
-        api.listPrompts().catch(() => [] as PromptItem[]),
-        api.listChannels().catch(() => [] as ChannelItem[]),
-        api.listNotifications().catch(() => ({ unread_count: 0, items: [] as NotificationItem[] })),
-      ]);
+    const [
+      models,
+      modelGroups,
+      chats,
+      folders,
+      knowledgeBases,
+      skills,
+      prompts,
+      tools,
+      mcpServers,
+      channels,
+      notif,
+    ] = await Promise.all([
+      api.listModels().catch(() => [] as ModelItem[]),
+      api.listModelGroups().catch(() => [] as ModelGroupItem[]),
+      api.listChats().catch(() => [] as ChatSummary[]),
+      api.listFolders().catch(() => [] as FolderItem[]),
+      api.listKnowledge().catch(() => [] as KnowledgeBaseItem[]),
+      api.listSkills().catch(() => [] as SkillItem[]),
+      api.listPrompts().catch(() => [] as PromptItem[]),
+      api.listTools().catch(() => [] as ToolItem[]),
+      api.listMcpServers().catch(() => [] as McpServerItem[]),
+      api.listChannels().catch(() => [] as ChannelItem[]),
+      api.listNotifications().catch(() => ({ unread_count: 0, items: [] as NotificationItem[] })),
+    ]);
 
     const current = get().selectedModelId;
     const validCurrent = models.some((m) => m.id === current)
@@ -93,6 +112,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       knowledgeBases,
       skills,
       prompts,
+      tools: tools.filter((t) => t.is_active),
+      mcpServers: mcpServers.filter((m) => m.is_active),
       channels,
       notifications: notif.items,
       unreadNotifications: notif.unread_count,

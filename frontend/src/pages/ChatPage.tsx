@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, streamChatCompletion, type ChatMessageItem } from '@/api/client';
 import { ChatNavbar } from '@/components/chat/ChatNavbar';
+import { ChatTelemetryBar } from '@/components/chat/ChatTelemetryBar';
 import { MessageInput, type AttachmentItem } from '@/components/chat/MessageInput';
 import { Messages } from '@/components/chat/Messages';
 import { Placeholder } from '@/components/chat/Placeholder';
+import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
 
@@ -23,7 +26,10 @@ export function ChatPage() {
     setActiveChatMeta,
     refreshChats,
   } = useChatStore();
-  const { temporaryChat, setTemporaryChat, t } = useUiStore();
+  const { config } = useAuthStore();
+  const { temporaryChat, setTemporaryChat, locale, t } = useUiStore();
+  const isZh = locale === 'zh-CN';
+  const showTelemetry = config?.features?.chat_telemetry !== false;
 
   const [prompt, setPrompt] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -32,6 +38,8 @@ export function ChatPage() {
   const [webEngine, setWebEngine] = useState<'tavily' | 'searxng'>('tavily');
   const [selectedKbIds, setSelectedKbIds] = useState<string[]>([]);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [selectedToolIds, setSelectedToolIds] = useState<string[]>([]);
+  const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
 
@@ -52,8 +60,14 @@ export function ChatPage() {
     }
   }, [routeChatId, activeChatId, streaming, selectChat, newChat, navigate]);
 
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    scrollEndRef.current?.scrollIntoView({ behavior });
+  };
+
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!scrolledUp) {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages.length, streaming]);
 
   const handleUploadFiles = async (files: FileList | null) => {
@@ -132,6 +146,8 @@ export function ChatPage() {
           web_search_engine: webSearch ? webEngine : null,
           knowledge_ids: selectedKbIds,
           skill_ids: selectedSkillIds,
+          tool_ids: selectedToolIds,
+          mcp_server_ids: selectedMcpIds,
           attachments: currentAttachments,
           history_messages: temporaryChat ? historySnapshot : [],
         },
@@ -244,6 +260,10 @@ export function ChatPage() {
     onToggleKb: (id: string) => toggleId(setSelectedKbIds, id),
     selectedSkillIds,
     onToggleSkill: (id: string) => toggleId(setSelectedSkillIds, id),
+    selectedToolIds,
+    onToggleTool: (id: string) => toggleId(setSelectedToolIds, id),
+    selectedMcpIds,
+    onToggleMcp: (id: string) => toggleId(setSelectedMcpIds, id),
     webSearch,
     onToggleWebSearch: () => setWebSearch((v) => !v),
     webEngine,
@@ -309,8 +329,22 @@ export function ChatPage() {
                   scrolledUp ? 'opacity-100' : 'opacity-0'
                 }`}
               />
+              {scrolledUp && (
+                <div className="pointer-events-none absolute -top-11 inset-x-0 z-20 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => scrollToBottom('smooth')}
+                    aria-label={isZh ? '回到底部' : 'Scroll to bottom'}
+                    title={isZh ? '回到底部' : 'Scroll to bottom'}
+                    className="pointer-events-auto flex size-8 items-center justify-center rounded-full bg-white/95 text-gray-600 shadow-[0_4px_14px_rgba(14,56,95,0.14)] ring-1 ring-black/[0.07] backdrop-blur-sm transition hover:bg-gray-50 hover:text-gray-900 dark:bg-[#232327]/95 dark:text-gray-300 dark:ring-white/[0.1] dark:hover:bg-[#2c2c32] dark:hover:text-white"
+                  >
+                    <ChevronDown className="size-4" strokeWidth={2} />
+                  </button>
+                </div>
+              )}
               <div className="relative z-10">
                 <MessageInput {...composerProps} isEmptyStage={false} />
+                {showTelemetry && <ChatTelemetryBar messages={messages} />}
               </div>
             </div>
           </>
