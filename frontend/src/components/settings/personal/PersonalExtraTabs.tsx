@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Pencil,
@@ -440,7 +441,12 @@ export function PersonalUsageTab() {
   const [loading, setLoading] = useState(true);
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('daily');
   const [containerWidth, setContainerWidth] = useState(0);
-  const [hoveredTip, setHoveredTip] = useState<string | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<{
+    entry: UsageHeatmapEntry;
+    x: number;
+    y: number;
+    rectBottom: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -536,26 +542,15 @@ export function PersonalUsageTab() {
     };
   }, [usage, heatmapMode, containerWidth, locale]);
 
-  const tooltipFor = (entry: UsageHeatmapEntry) => {
-    const label =
-      heatmapMode === 'weekly'
-        ? `${isZh ? '当周起于' : 'Week of'} ${weekStartIso(entry.date)}`
-        : heatmapMode === 'cumulative'
-          ? `${isZh ? '截至' : 'Through'} ${entry.date}`
-          : entry.date;
-    const topId = topModelIdFor(entry);
-    const modelEntries = Object.entries(entry.models || {}).sort((a, b) => b[1] - a[1]);
-    const modelSummary =
-      modelEntries.length > 0
-        ? modelEntries
-            .slice(0, 3)
-            .map(([id, count]) => `${getModelName(id)} ${count}`)
-            .join(', ')
-        : isZh
-          ? '无模型记录'
-          : 'No model data';
-    return `${label}: ${formatCompactNumber(entry.tokens)} tokens, ${entry.messages.toLocaleString()} ${isZh ? '条消息' : 'messages'}, ${entry.chats.toLocaleString()} ${isZh ? '个对话' : 'chats'}${topId ? ` (${getModelName(topId)})` : ''} · ${modelSummary}`;
-  };
+  const heatmapLabelFor = (entry: UsageHeatmapEntry) =>
+    heatmapMode === 'weekly'
+      ? `${isZh ? '当周起于' : 'Week of'} ${weekStartIso(entry.date)}`
+      : heatmapMode === 'cumulative'
+        ? `${isZh ? '截至' : 'Through'} ${entry.date}`
+        : entry.date;
+
+  const tooltipAriaFor = (entry: UsageHeatmapEntry) =>
+    `${heatmapLabelFor(entry)}: ${formatCompactNumber(entry.tokens)} tokens, ${entry.messages.toLocaleString()} ${isZh ? '条消息' : 'messages'}, ${entry.chats.toLocaleString()} ${isZh ? '个对话' : 'chats'}`;
 
   if (loading) {
     return (
@@ -666,19 +661,26 @@ export function PersonalUsageTab() {
                 gridTemplateColumns: `repeat(${heatmapColumns}, minmax(0, 1fr))`,
                 gridTemplateRows: 'repeat(7, minmax(0, 1fr))',
               }}
-              onMouseLeave={() => setHoveredTip(null)}
+              onMouseLeave={() => setHoveredCell(null)}
             >
               {heatmapCells.map((entry, idx) =>
                 entry ? (
                   <div
                     key={`${entry.date}-${idx}`}
-                    title={tooltipFor(entry)}
-                    onMouseEnter={() => setHoveredTip(tooltipFor(entry))}
-                    className={`h-full w-full rounded-[2px] transition-opacity hover:opacity-80 ${
+                    onMouseEnter={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setHoveredCell({
+                        entry,
+                        x: rect.left + rect.width / 2,
+                        y: rect.top,
+                        rectBottom: rect.bottom,
+                      });
+                    }}
+                    className={`h-full w-full rounded-[2px] transition-transform duration-100 hover:scale-125 hover:ring-1 hover:ring-black/25 dark:hover:ring-white/40 ${
                       paletteForModel(topModelIdFor(entry))[cellIntensity(entry)]
                     }`}
                     role="img"
-                    aria-label={tooltipFor(entry)}
+                    aria-label={tooltipAriaFor(entry)}
                   />
                 ) : (
                   <div key={`blank-${idx}`} className="h-full w-full" />
@@ -706,12 +708,6 @@ export function PersonalUsageTab() {
             </div>
           </div>
 
-          {hoveredTip && (
-            <div className="mt-2 truncate text-[11px] text-gray-500 dark:text-gray-400">
-              {hoveredTip}
-            </div>
-          )}
-
           {usage.top_models.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-400 dark:text-gray-500">
               {usage.top_models.slice(0, 6).map((model) => (
@@ -724,6 +720,56 @@ export function PersonalUsageTab() {
               ))}
             </div>
           )}
+
+          {hoveredCell &&
+            createPortal(
+              (() => {
+                const { entry, x, y, rectBottom } = hoveredCell;
+                const modelPairs = Object.entries(entry.models || {})
+                  .sort((a, b) => b[1] - a[1])
+                  .slice(0, 4);
+                const estW = 248;
+                const clampedLeft = Math.min(
+                  Math.max(x, estW / 2 + 12),
+                  window.innerWidth - estW / 2 - 12
+                );
+                const showBelow = y < 110;
+                return (
+                  <div
+                    role="tooltip"
+                    style={{
+                      position: 'fixed',
+                      left: clampedLeft,
+                      top: showBelow ? rectBottom + 8 : y - 8,
+                      transform: showBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+                      zIndex: 10000,
+                    }}
+                    className="pointer-events-none w-max max-w-[260px] rounded-xl border border-black/[0.08] bg-[#181b22] px-3 py-2 text-[11.5px] leading-snug text-gray-100 shadow-[0_12px_30px_-6px_rgba(0,0,0,0.35)] dark:border-white/[0.12] dark:bg-[#232730]"
+                  >
+                    <div className="font-medium text-white">{heatmapLabelFor(entry)}</div>
+                    <div className="mt-0.5 text-[11px] text-gray-300">
+                      {formatCompactNumber(entry.tokens)} tokens ·{' '}
+                      {entry.messages.toLocaleString()} {isZh ? '条消息' : 'msgs'} ·{' '}
+                      {entry.chats.toLocaleString()} {isZh ? '个对话' : 'chats'}
+                    </div>
+                    {modelPairs.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 border-t border-white/[0.09] pt-1.5 text-[10.5px] text-gray-300">
+                        {modelPairs.map(([mid, cnt]) => (
+                          <span key={mid} className="inline-flex items-center gap-1">
+                            <span
+                              className={`size-1.5 shrink-0 rounded-[2px] ${paletteForModel(mid)[3]}`}
+                            />
+                            <span className="max-w-[120px] truncate">{getModelName(mid)}</span>
+                            <span className="text-gray-400">{cnt}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })(),
+              document.body
+            )}
         </div>
       </section>
 
