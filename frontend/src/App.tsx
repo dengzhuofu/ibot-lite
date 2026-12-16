@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AlertCircle, AlertTriangle, Check, Info, Loader2 } from 'lucide-react';
 import { Toaster } from 'sonner';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdminPage } from '@/pages/AdminPage';
@@ -75,12 +76,41 @@ export function App() {
   return (
     <BrowserRouter>
       <Toaster
-        position="top-right"
+        position="bottom-right"
         theme={sonnerTheme}
-        offset={{ top: 14, right: 16 }}
+        offset={{ bottom: 20, right: 20 }}
+        gap={8}
+        visibleToasts={3}
+        icons={{
+          success: (
+            <span className="ibot-toast-badge ibot-toast-badge--success">
+              <Check className="size-3" strokeWidth={2.5} />
+            </span>
+          ),
+          info: (
+            <span className="ibot-toast-badge ibot-toast-badge--info">
+              <Info className="size-3" strokeWidth={2.2} />
+            </span>
+          ),
+          warning: (
+            <span className="ibot-toast-badge ibot-toast-badge--warning">
+              <AlertTriangle className="size-3" strokeWidth={2.2} />
+            </span>
+          ),
+          error: (
+            <span className="ibot-toast-badge ibot-toast-badge--error">
+              <AlertCircle className="size-3" strokeWidth={2.2} />
+            </span>
+          ),
+          loading: (
+            <span className="ibot-toast-badge ibot-toast-badge--info">
+              <Loader2 className="size-3 animate-spin" strokeWidth={2.2} />
+            </span>
+          ),
+        }}
         toastOptions={{
           className: 'ibot-toast',
-          duration: 2400,
+          duration: 2200,
         }}
       />
       <Routes>
