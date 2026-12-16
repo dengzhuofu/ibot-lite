@@ -1,0 +1,92 @@
+"""ORM model exports for Alembic metadata discovery."""
+
+from app.models.apps import WebApp, WebAppGroup, WebAppSidebarPref
+from app.models.audit import LoginLog, OperationLog
+from app.models.auth import (
+    AccessGrant,
+    AuthCredential,
+    AuthSession,
+    GroupMember,
+    SystemConfig,
+    User,
+    UserGroup,
+)
+from app.models.chat import (
+    Chat,
+    ChatMessage,
+    Folder,
+    ModelConnection,
+    ModelGroup,
+    ModelRecord,
+    ModelVersion,
+    SharedChat,
+)
+from app.models.collaboration import (
+    AutomationRecord,
+    AutomationRun,
+    CalendarEvent,
+    CalendarRecord,
+    Channel,
+    ChannelMember,
+    ChannelMessage,
+    NoteRecord,
+    NotificationRecord,
+)
+from app.models.extensions import (
+    FunctionRecord,
+    McpServer,
+    MemoryRecord,
+    PromptRecord,
+    ResourceVersion,
+    SkillRecord,
+    ToolRecord,
+)
+from app.models.knowledge import (
+    DocumentChunk,
+    FileRecord,
+    KnowledgeBase,
+    KnowledgeDirectory,
+    KnowledgeFile,
+)
+
+__all__ = [
+    "AccessGrant",
+    "AuthCredential",
+    "AuthSession",
+    "AutomationRecord",
+    "AutomationRun",
+    "CalendarEvent",
+    "CalendarRecord",
+    "Channel",
+    "ChannelMember",
+    "ChannelMessage",
+    "Chat",
+    "ChatMessage",
+    "DocumentChunk",
+    "FileRecord",
+    "Folder",
+    "FunctionRecord",
+    "GroupMember",
+    "KnowledgeBase",
+    "KnowledgeDirectory",
+    "KnowledgeFile",
+    "LoginLog",
+    "McpServer",
+    "MemoryRecord",
+    "ModelConnection",
+    "ModelGroup",
+    "ModelRecord",
+    "ModelVersion",
+    "NoteRecord",
+    "NotificationRecord",
+    "OperationLog",
+    "PromptRecord",
+    "SharedChat",
+    "SkillRecord",
+    "SystemConfig",
+    "ToolRecord",
+    "User",
+    "UserGroup",
+    "WebApp",
+    "WebAppGroup",
+]

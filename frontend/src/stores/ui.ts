@@ -1,0 +1,387 @@
+import { create } from 'zustand';
+import { api } from '@/api/client';
+import { translate, type Locale } from '@/i18n';
+
+export type ThemeMode = 'system' | 'light' | 'sidebar-navy' | 'dark' | 'oled-dark' | 'retro-terminal';
+
+export const FONT_PRESETS: { id: string; labelZh: string; labelEn: string; value: string }[] = [
+  { id: '', labelZh: '系统默认', labelEn: 'System Default', value: '' },
+  {
+    id: 'sans-clean',
+    labelZh: '现代无衬线 (Inter / 苹方)',
+    labelEn: 'Modern Sans (Inter)',
+    value: "'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+  },
+  {
+    id: 'yahei',
+    labelZh: '微软雅黑 (Microsoft YaHei)',
+    labelEn: 'Microsoft YaHei',
+    value: "'Microsoft YaHei', 'PingFang SC', sans-serif",
+  },
+  {
+    id: 'serif',
+    labelZh: '阅读衬线 (Georgia / 宋体)',
+    labelEn: 'Editorial Serif (Georgia)',
+    value: "Georgia, 'Songti SC', 'SimSun', serif",
+  },
+  {
+    id: 'mono',
+    labelZh: '等宽代码 (JetBrains / Consolas)',
+    labelEn: 'Monospace (Consolas)',
+    value: "'JetBrains Mono', Consolas, 'Courier New', monospace",
+  },
+  {
+    id: 'pixel',
+    labelZh: '复古像素 (RetroPixel)',
+    labelEn: 'Retro Pixel',
+    value: "'RetroPixel', monospace",
+  },
+];
+
+export interface ShortcutBinding {
+  id: string;
+  category: 'chat' | 'global' | 'input' | 'message';
+  labelZh: string;
+  labelEn: string;
+  keys: string;
+}
+
+export const DEFAULT_SHORTCUTS: ShortcutBinding[] = [
+  { id: 'new_chat', category: 'chat', labelZh: '新建对话', labelEn: 'New Chat', keys: 'Ctrl+Shift+O' },
+  { id: 'new_temp_chat', category: 'chat', labelZh: '新建临时对话', labelEn: 'New Temporary Chat', keys: 'Ctrl+Shift+T' },
+  { id: 'delete_chat', category: 'chat', labelZh: '删除当前对话', labelEn: 'Delete Chat', keys: 'Ctrl+Shift+Backspace' },
+  { id: 'model_selector', category: 'chat', labelZh: '打开模型选择器', labelEn: 'Open Model Selector', keys: 'Ctrl+K' },
+  { id: 'search', category: 'global', labelZh: '全局搜索', labelEn: 'Search', keys: 'Ctrl+Shift+K' },
+  { id: 'open_settings', category: 'global', labelZh: '打开设置', labelEn: 'Open Settings', keys: 'Ctrl+,' },
+  { id: 'toggle_sidebar', category: 'global', labelZh: '展开/收起侧边栏', labelEn: 'Toggle Sidebar', keys: 'Ctrl+Shift+S' },
+  { id: 'show_shortcuts', category: 'global', labelZh: '查看快捷键', labelEn: 'Show Shortcuts', keys: 'Ctrl+/' },
+  { id: 'focus_input', category: 'input', labelZh: '聚焦输入框', labelEn: 'Focus Message Input', keys: 'Shift+Esc' },
+  { id: 'copy_last_response', category: 'message', labelZh: '复制最后一条回复', labelEn: 'Copy Last Response', keys: 'Ctrl+Shift+C' },
+  { id: 'regenerate', category: 'message', labelZh: '重新生成回复', labelEn: 'Regenerate Response', keys: 'Ctrl+Shift+R' },
+];
+
+export const DEFAULT_UI_PREFS: Record<string, unknown> = {
+  // UI
+  widescreenMode: false,
+  highContrastMode: false,
+  backgroundImageUrl: '',
+  landingPageMode: '',
+  chatBubble: true,
+  chatDirection: 'auto',
+  showUsername: false,
+  showChatTitleInTab: true,
+  chatHoverPreview: true,
+  // Chat
+  titleAutoGenerate: true,
+  autoFollowUps: true,
+  autoTags: true,
+  responseAutoCopy: false,
+  copyFormatted: false,
+  scrollOnBranchChange: true,
+  scrollOnResponseGeneration: true,
+  chatFadeStreamingText: true,
+  collapseCodeBlocks: false,
+  expandDetails: false,
+  renderMarkdownInUserMessages: true,
+  renderMarkdownInAssistantMessages: true,
+  displayMultiModelResponsesInTabs: false,
+  regenerateMenu: true,
+  enableMessageQueue: true,
+  temporaryChatByDefault: false,
+  stylizedPdfExport: true,
+  // Input
+  ctrlEnterToSend: false,
+  richTextInput: true,
+  showFormattingToolbar: false,
+  largeTextAsFile: false,
+  promptAutocomplete: false,
+  showFloatingActionButtons: true,
+  floatingActionButtons: ['ask', 'explain', 'summarize'],
+  // Artifacts
+  detectArtifacts: true,
+  iframeSandboxAllowScripts: true,
+  iframeSandboxAllowSameOrigin: false,
+  iframeSandboxAllowForms: true,
+  iframeSandboxAllowDownloads: true,
+  // File
+  imageCompression: false,
+  imageCompressionSize: { width: 1920, height: 1920 },
+  imageCompressionInChannels: true,
+  defaultUploadContext: 'focused',
+  // Notifications & Personalization & Shortcuts
+  notificationEnabled: false,
+  notificationSound: true,
+  notificationSoundType: 'chime',
+  memoriesEnabled: true,
+  shortcutsEnabled: true,
+  shortcuts: {} as Record<string, string>,
+};
+
+function readJsonArray(key: string, fallback: string[]): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readJsonObj(key: string, fallback: Record<string, unknown>): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+interface UiState {
+  theme: ThemeMode;
+  locale: Locale;
+  textScale: number;
+  fontFamily: string;
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+  temporaryChat: boolean;
+  chatBubble: boolean;
+  uiPrefs: Record<string, unknown>;
+  dismissedBannerIds: string[];
+  pinnedMenuItems: string[];
+  pinnedModelIds: string[];
+  settingsOpen: boolean;
+  settingsTab: string;
+
+  setTheme: (theme: ThemeMode, sync?: boolean) => void;
+  setLocale: (locale: Locale, sync?: boolean) => void;
+  setTextScale: (scale: number, sync?: boolean) => void;
+  setFontFamily: (font: string, sync?: boolean) => void;
+  setSidebarOpen: (open: boolean) => void;
+  toggleSidebar: () => void;
+  setSidebarWidth: (width: number) => void;
+  setTemporaryChat: (val: boolean) => void;
+  toggleTemporaryChat: () => void;
+  setChatBubble: (val: boolean) => void;
+  updateUiPrefs: (patch: Record<string, unknown>, sync?: boolean) => void;
+  hydrateFromServer: (
+    userSettings?: Record<string, unknown> | null,
+    defaultUi?: Record<string, unknown> | null
+  ) => void;
+  dismissBanner: (id: string) => void;
+  togglePinnedMenuItem: (id: string) => void;
+  togglePinnedModel: (id: string) => void;
+  openSettings: (tab?: string) => void;
+  setSettingsOpen: (open: boolean) => void;
+  setSettingsTab: (tab: string) => void;
+  t: (key: string) => string;
+}
+
+export function applyThemeToDocument(theme: ThemeMode) {
+  const html = document.documentElement;
+  html.classList.remove('dark', 'oled-dark', 'sidebar-navy', 'retro-terminal', 'font-pixel');
+  if (theme === 'system') {
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (prefersDark) html.classList.add('dark');
+  } else if (theme === 'dark') {
+    html.classList.add('dark');
+  } else if (theme === 'oled-dark') {
+    html.classList.add('dark', 'oled-dark');
+  } else if (theme === 'sidebar-navy') {
+    html.classList.add('sidebar-navy');
+  } else if (theme === 'retro-terminal') {
+    html.classList.add('dark', 'retro-terminal', 'font-pixel');
+  }
+}
+
+export function applyScaleToDocument(scale: number) {
+  document.documentElement.style.setProperty('--app-text-scale', String(scale));
+}
+
+export function applyFontToDocument(font: string) {
+  const preset = FONT_PRESETS.find((p) => p.id === font);
+  const cssVal = preset ? preset.value : font.trim();
+  if (cssVal) {
+    document.documentElement.style.setProperty('--app-font-family', cssVal);
+  } else {
+    document.documentElement.style.removeProperty('--app-font-family');
+  }
+}
+
+export function applyContrastToDocument(highContrast: boolean) {
+  document.documentElement.classList.toggle('high-contrast', Boolean(highContrast));
+}
+
+const initialTheme = (localStorage.getItem('ibot_theme') as ThemeMode) || 'light';
+const initialLocale = (localStorage.getItem('ibot_locale') as Locale) || 'zh-CN';
+const initialScale = Number(localStorage.getItem('ibot_text_scale') || '1') || 1;
+const initialFont = localStorage.getItem('ibot_font_family') || '';
+const initialChatBubble = localStorage.getItem('ibot_chat_bubble') !== 'false';
+const initialUiPrefs: Record<string, unknown> = {
+  ...DEFAULT_UI_PREFS,
+  chatBubble: initialChatBubble,
+  ...readJsonObj('ibot_ui_prefs', {}),
+};
+const initialPinnedMenuItems = readJsonArray('ibot_pinned_menu_items', ['notes', 'workspace']);
+const initialPinnedModelIds = readJsonArray('ibot_pinned_models', []);
+const initialDismissedBanners = readJsonArray('ibot_dismissed_banners', []);
+
+applyThemeToDocument(initialTheme);
+applyScaleToDocument(initialScale);
+applyFontToDocument(initialFont);
+applyContrastToDocument(Boolean(initialUiPrefs.highContrastMode));
+
+function syncSettingsToBackend(patch: Record<string, unknown>) {
+  if (!localStorage.getItem('ibot_token')) return;
+  api.updateMe({ settings: patch }).catch(() => {
+    // non-fatal background sync
+  });
+}
+
+export const useUiStore = create<UiState>((set, get) => ({
+  theme: initialTheme,
+  locale: initialLocale,
+  textScale: initialScale,
+  fontFamily: initialFont,
+  sidebarOpen: localStorage.getItem('ibot_sidebar_open') !== 'false',
+  sidebarWidth: Number(localStorage.getItem('ibot_sidebar_width') || '238') || 238,
+  temporaryChat: Boolean(initialUiPrefs.temporaryChatByDefault),
+  chatBubble: Boolean(initialUiPrefs.chatBubble),
+  uiPrefs: initialUiPrefs,
+  dismissedBannerIds: initialDismissedBanners,
+  pinnedMenuItems: initialPinnedMenuItems,
+  pinnedModelIds: initialPinnedModelIds,
+  settingsOpen: false,
+  settingsTab: 'general',
+
+  setTheme: (theme, sync = true) => {
+    localStorage.setItem('ibot_theme', theme);
+    applyThemeToDocument(theme);
+    set({ theme });
+    if (sync) syncSettingsToBackend({ theme });
+  },
+
+  setLocale: (locale, sync = true) => {
+    localStorage.setItem('ibot_locale', locale);
+    document.documentElement.lang = locale;
+    set({ locale });
+    if (sync) syncSettingsToBackend({ locale });
+  },
+
+  setTextScale: (scale, sync = true) => {
+    const clamped = Math.min(1.25, Math.max(0.85, scale));
+    localStorage.setItem('ibot_text_scale', String(clamped));
+    applyScaleToDocument(clamped);
+    set({ textScale: clamped });
+    if (sync) syncSettingsToBackend({ textScale: clamped });
+  },
+
+  setFontFamily: (font, sync = true) => {
+    localStorage.setItem('ibot_font_family', font);
+    applyFontToDocument(font);
+    set({ fontFamily: font });
+    if (sync) syncSettingsToBackend({ fontFamily: font });
+  },
+
+  setSidebarOpen: (open) => {
+    localStorage.setItem('ibot_sidebar_open', String(open));
+    set({ sidebarOpen: open });
+  },
+
+  toggleSidebar: () => {
+    const next = !get().sidebarOpen;
+    localStorage.setItem('ibot_sidebar_open', String(next));
+    set({ sidebarOpen: next });
+  },
+
+  setSidebarWidth: (width) => {
+    const clamped = Math.min(360, Math.max(220, width));
+    localStorage.setItem('ibot_sidebar_width', String(clamped));
+    set({ sidebarWidth: clamped });
+  },
+
+  setTemporaryChat: (val) => set({ temporaryChat: val }),
+  toggleTemporaryChat: () => set((s) => ({ temporaryChat: !s.temporaryChat })),
+
+  setChatBubble: (val) => {
+    localStorage.setItem('ibot_chat_bubble', String(val));
+    get().updateUiPrefs({ chatBubble: val }, true);
+  },
+
+  updateUiPrefs: (patch, sync = true) => {
+    const merged = { ...get().uiPrefs, ...patch };
+    localStorage.setItem('ibot_ui_prefs', JSON.stringify(merged));
+    if ('chatBubble' in patch) {
+      localStorage.setItem('ibot_chat_bubble', String(Boolean(patch.chatBubble)));
+    }
+    if ('highContrastMode' in patch) {
+      applyContrastToDocument(Boolean(patch.highContrastMode));
+    }
+    set({
+      uiPrefs: merged,
+      chatBubble: Boolean(merged.chatBubble),
+      temporaryChat:
+        'temporaryChatByDefault' in patch ? Boolean(patch.temporaryChatByDefault) : get().temporaryChat,
+    });
+    if (sync) {
+      syncSettingsToBackend({ ui: merged });
+    }
+  },
+
+  hydrateFromServer: (userSettings, defaultUi) => {
+    const us = (userSettings || {}) as Record<string, unknown>;
+    const du = (defaultUi || {}) as Record<string, unknown>;
+    const serverUi = (us.ui && typeof us.ui === 'object' ? us.ui : {}) as Record<string, unknown>;
+    const mergedUi = { ...DEFAULT_UI_PREFS, ...du, ...get().uiPrefs, ...serverUi };
+
+    const nextTheme = (us.theme as ThemeMode) || get().theme;
+    const nextLocale = (us.locale as Locale) || get().locale;
+    const nextScale = typeof us.textScale === 'number' ? us.textScale : get().textScale;
+    const nextFont = typeof us.fontFamily === 'string' ? us.fontFamily : get().fontFamily;
+
+    applyThemeToDocument(nextTheme);
+    applyScaleToDocument(nextScale);
+    applyFontToDocument(nextFont);
+    applyContrastToDocument(Boolean(mergedUi.highContrastMode));
+    localStorage.setItem('ibot_ui_prefs', JSON.stringify(mergedUi));
+
+    set({
+      theme: nextTheme,
+      locale: nextLocale,
+      textScale: nextScale,
+      fontFamily: nextFont,
+      uiPrefs: mergedUi,
+      chatBubble: Boolean(mergedUi.chatBubble),
+    });
+  },
+
+  dismissBanner: (id) => {
+    const next = Array.from(new Set([...get().dismissedBannerIds, id]));
+    localStorage.setItem('ibot_dismissed_banners', JSON.stringify(next));
+    set({ dismissedBannerIds: next });
+  },
+
+  togglePinnedMenuItem: (id) => {
+    const curr = get().pinnedMenuItems;
+    const next = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
+    localStorage.setItem('ibot_pinned_menu_items', JSON.stringify(next));
+    set({ pinnedMenuItems: next });
+  },
+
+  togglePinnedModel: (id) => {
+    const curr = get().pinnedModelIds;
+    const next = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
+    localStorage.setItem('ibot_pinned_models', JSON.stringify(next));
+    set({ pinnedModelIds: next });
+  },
+
+  openSettings: (tab = 'general') => set({ settingsOpen: true, settingsTab: tab }),
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
+  t: (key) => translate(get().locale, key),
+}));

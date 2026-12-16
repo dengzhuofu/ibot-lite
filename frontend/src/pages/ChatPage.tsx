@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { api, streamChatCompletion, type ChatMessageItem } from '@/api/client';
+import { ChatNavbar } from '@/components/chat/ChatNavbar';
+import { MessageInput, type AttachmentItem } from '@/components/chat/MessageInput';
+import { Messages } from '@/components/chat/Messages';
+import { Placeholder } from '@/components/chat/Placeholder';
+import { useChatStore } from '@/stores/chat';
+import { useUiStore } from '@/stores/ui';
+
+export function ChatPage() {
+  const { chatId: routeChatId } = useParams<{ chatId?: string }>();
+  const navigate = useNavigate();
+
+  const {
+    selectedModelId,
+    activeChatId,
+    messages,
+    selectChat,
+    newChat,
+    setMessages,
+    setActiveChatMeta,
+    refreshChats,
+  } = useChatStore();
+  const { temporaryChat, setTemporaryChat, t } = useUiStore();
+
+  const [prompt, setPrompt] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [compactedNotice, setCompactedNotice] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
+  const [webEngine, setWebEngine] = useState<'tavily' | 'searxng'>('tavily');
+  const [selectedKbIds, setSelectedKbIds] = useState<string[]>([]);
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [scrolledUp, setScrolledUp] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (routeChatId) {
+      if (routeChatId !== activeChatId) {
+        selectChat(routeChatId).catch(() => {
+          toast.error('Conversation not found');
+          navigate('/', { replace: true });
+        });
+      }
+    } else if (activeChatId && !streaming) {
+      newChat();
+    }
+  }, [routeChatId, activeChatId, streaming, selectChat, newChat, navigate]);
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, streaming]);
+
+  const handleUploadFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    for (const file of Array.from(files)) {
+      try {
+        const uploaded = await api.uploadFile(file);
+        setAttachments((prev) => [
+          ...prev,
+          { id: uploaded.id, filename: uploaded.filename, size_bytes: uploaded.size_bytes },
+        ]);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
+
+  const toggleId = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
+    setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const sendPrompt = async (textOverride?: string, parentIdOverride?: string | null) => {
+    const textToSend = (textOverride ?? prompt).trim();
+    if (!textToSend && attachments.length === 0) return;
+    if (streaming) return;
+
+    if (!textOverride) {
+      setPrompt('');
+    }
+    setCompactedNotice(false);
+
+    const tempUserId = `u-${Date.now()}`;
+    const tempAssistantId = `a-${Date.now()}`;
+    const historySnapshot = messages.map((m) => ({ role: m.role, content: m.content }));
+    const currentAttachments = [...attachments];
+
+    const userBubble: ChatMessageItem = {
+      id: tempUserId,
+      parent_id: parentIdOverride ?? messages[messages.length - 1]?.id ?? null,
+      role: 'user',
+      content: textToSend,
+      attachments: currentAttachments,
+      done: true,
+      created_at: Math.floor(Date.now() / 1000),
+    };
+    const assistantBubble: ChatMessageItem = {
+      id: tempAssistantId,
+      parent_id: tempUserId,
+      role: 'assistant',
+      content: '',
+      reasoning: '',
+      model_id: selectedModelId,
+      sources: [],
+      done: false,
+      created_at: Math.floor(Date.now() / 1000),
+    };
+
+    setAttachments([]);
+    setMessages((prev) => [...prev, userBubble, assistantBubble]);
+    setStreaming(true);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let resolvedChatId = activeChatId;
+    let realAssistantId = tempAssistantId;
+
+    try {
+      for await (const ev of streamChatCompletion(
+        {
+          chat_id: temporaryChat ? null : activeChatId,
+          model_id: selectedModelId,
+          prompt: textToSend,
+          parent_id: parentIdOverride ?? messages[messages.length - 1]?.id ?? null,
+          temporary: temporaryChat,
+          web_search: webSearch,
+          web_search_engine: webSearch ? webEngine : null,
+          knowledge_ids: selectedKbIds,
+          skill_ids: selectedSkillIds,
+          attachments: currentAttachments,
+          history_messages: temporaryChat ? historySnapshot : [],
+        },
+        controller.signal
+      )) {
+        if (ev.type === 'meta') {
+          resolvedChatId = ev.chat_id;
+          realAssistantId = ev.assistant_message_id;
+          if (ev.compacted) setCompactedNotice(true);
+          if (ev.chat_id) {
+            setActiveChatMeta(ev.chat_id, ev.title);
+          }
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id === tempUserId) return { ...m, id: ev.user_message_id };
+              if (m.id === tempAssistantId)
+                return { ...m, id: ev.assistant_message_id, sources: ev.sources || [] };
+              return m;
+            })
+          );
+        } else if (ev.type === 'delta') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === realAssistantId ? { ...m, content: m.content + ev.content } : m
+            )
+          );
+        } else if (ev.type === 'reasoning') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === realAssistantId
+                ? { ...m, reasoning: (m.reasoning || '') + ev.content }
+                : m
+            )
+          );
+        } else if (ev.type === 'usage') {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === realAssistantId ? { ...m, usage: ev.usage } : m))
+          );
+        } else if (ev.type === 'error') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === realAssistantId
+                ? { ...m, content: m.content + `\n\n> Error: ${ev.message}`, done: true }
+                : m
+            )
+          );
+        } else if (ev.type === 'done') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === realAssistantId
+                ? { ...m, done: true, usage: ev.usage || m.usage, sources: ev.sources || m.sources }
+                : m
+            )
+          );
+        }
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        toast.error(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === realAssistantId ? { ...m, done: true } : m))
+      );
+      setStreaming(false);
+      abortRef.current = null;
+      if (resolvedChatId && !temporaryChat) {
+        await refreshChats();
+        if (!routeChatId) {
+          navigate(`/c/${resolvedChatId}`, { replace: true });
+        }
+      }
+    }
+  };
+
+  const stopGeneration = () => {
+    abortRef.current?.abort();
+    setStreaming(false);
+  };
+
+  const handleFeedback = async (msg: ChatMessageItem, val: number) => {
+    if (!activeChatId) return;
+    const next = msg.feedback === val ? null : val;
+    try {
+      await api.setFeedback(activeChatId, msg.id, next);
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, feedback: next } : m)));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRegenerate = (assistantMsg: ChatMessageItem) => {
+    const idx = messages.findIndex((m) => m.id === assistantMsg.id);
+    const parentUser = idx > 0 ? messages[idx - 1] : null;
+    if (parentUser?.role === 'user') {
+      sendPrompt(parentUser.content, parentUser.parent_id);
+    }
+  };
+
+  const composerProps = {
+    prompt,
+    setPrompt,
+    streaming,
+    onSubmit: () => sendPrompt(),
+    onStop: stopGeneration,
+    attachments,
+    onUploadFiles: handleUploadFiles,
+    onRemoveAttachment: (id: string) => setAttachments((p) => p.filter((x) => x.id !== id)),
+    selectedKbIds,
+    onToggleKb: (id: string) => toggleId(setSelectedKbIds, id),
+    selectedSkillIds,
+    onToggleSkill: (id: string) => toggleId(setSelectedSkillIds, id),
+    webSearch,
+    onToggleWebSearch: () => setWebSearch((v) => !v),
+    webEngine,
+    onChangeWebEngine: setWebEngine,
+  };
+
+  return (
+    <div
+      data-chat-chrome=""
+      className="relative flex h-full min-h-0 w-full flex-col bg-gray-50 dark:bg-gray-950"
+    >
+      <ChatNavbar
+        messages={messages}
+        onSaveTempChat={async () => {
+          setTemporaryChat(false);
+          toast.success(t('chat.persistentMode'));
+        }}
+        onResetNewChat={() => {
+          newChat();
+          navigate('/');
+        }}
+      />
+
+      <div
+        id="chat-pane"
+        className="relative z-10 flex flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900"
+      >
+        {messages.length === 0 ? (
+          <div className="flex-1 overflow-y-auto">
+            <Placeholder {...composerProps} />
+          </div>
+        ) : (
+          <>
+            <div
+              id="messages-container"
+              ref={scrollContainerRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                setScrolledUp(el.scrollHeight - el.scrollTop - el.clientHeight > 60);
+              }}
+              className="scrollbar-hidden flex-auto overflow-y-auto"
+            >
+              {compactedNotice && (
+                <div className="mx-auto mt-3 w-fit rounded-full bg-[#0e385f]/[0.08] px-3 py-1 text-xs text-[#0e385f] dark:bg-[#2a689e]/20 dark:text-[#84bdf0]">
+                  {t('chat.compactedBadge')}
+                </div>
+              )}
+
+              <Messages
+                messages={messages}
+                streaming={streaming}
+                onRegenerate={handleRegenerate}
+                onFeedback={handleFeedback}
+              />
+
+              <div ref={scrollEndRef} className="h-4" />
+            </div>
+
+            <div className="relative z-10 pb-2">
+              <div
+                aria-hidden="true"
+                className={`chat-composer-fade transition-opacity duration-200 ${
+                  scrolledUp ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+              <div className="relative z-10">
+                <MessageInput {...composerProps} isEmptyStage={false} />
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
