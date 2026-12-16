@@ -387,7 +387,7 @@ export function SkillEditor({
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {creatingFile && (
-              <div className="mb-1.5 rounded-xl border border-[#0e385f]/30 bg-white p-2 space-y-1.5">
+              <div className="mb-1.5 space-y-1.5 rounded-xl bg-black/[0.03] p-2 dark:bg-white/[0.04]">
                 <input
                   autoFocus
                   value={newFilePath}
@@ -530,7 +530,7 @@ export function SkillEditor({
             value={commitMessage}
             onChange={(e) => setCommitMessage(e.target.value)}
             placeholder={isZh ? '可选：填写本次修订说明（保存到版本历史）' : 'Optional commit message...'}
-            className="h-8 max-w-sm flex-1 rounded-full border border-black/[0.08] bg-gray-50/70 px-3.5 text-xs outline-none focus:border-[#0e385f]"
+            className="h-8 max-w-sm flex-1 rounded-full bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3.5 text-xs outline-none"
           />
           <div className="flex items-center gap-2">
             <SecondaryPillButton type="button" onClick={requestClose}>

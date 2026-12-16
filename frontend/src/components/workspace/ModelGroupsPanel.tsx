@@ -579,7 +579,7 @@ export function ModelGroupsPanel({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder={isZh ? '例如：Document Analyst' : 'e.g. Document Analyst'}
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50/70 px-3 text-xs outline-none focus:border-[#0e385f]"
+              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </label>
 
@@ -590,7 +590,7 @@ export function ModelGroupsPanel({
               value={groupDesc}
               onChange={(e) => setGroupDesc(e.target.value)}
               placeholder={isZh ? '可选：描述该分组的适用部门或场景' : 'Optional description'}
-              className="w-full rounded-xl border border-black/[0.08] bg-gray-50/70 p-3 text-xs outline-none focus:border-[#0e385f]"
+              className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 text-xs outline-none"
             />
           </label>
 

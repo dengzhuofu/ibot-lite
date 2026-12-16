@@ -127,7 +127,7 @@ export function AuthPage({ allowPasswordLogin = false }: { allowPasswordLogin?: 
                     placeholder="000000"
                     required
                     autoFocus
-                    className="w-full rounded-xl border border-black/[0.1] bg-transparent px-4 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[#0e385f] dark:border-white/[0.12] dark:focus:border-[#2a689e]"
+                    className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-4 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none"
                   />
                   <button
                     type="submit"

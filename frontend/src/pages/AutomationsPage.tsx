@@ -190,13 +190,13 @@ export function AutomationsPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={isZh ? '任务名称' : 'Automation Name'}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <input
               value={cron}
               onChange={(e) => setCron(e.target.value)}
               placeholder="Cron (0 9 * * 1-5)"
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 font-mono text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 font-mono text-xs outline-none"
             />
             <PillSelect
               value={modelId}
@@ -219,14 +219,14 @@ export function AutomationsPage() {
             value={notifyEmail}
             onChange={(e) => setNotifyEmail(e.target.value)}
             placeholder={isZh ? '通知邮箱（可选）' : 'Notify Email (optional)'}
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <textarea
             rows={4}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={isZh ? '定时执行的提示词指令...' : 'Prompt instructions...'}
-            className="w-full rounded-xl border border-black/[0.08] bg-transparent p-3 text-xs outline-none dark:border-white/[0.12]"
+            className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 text-xs outline-none"
           />
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryPillButton type="button" onClick={() => setCreateOpen(false)}>

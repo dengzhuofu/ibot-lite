@@ -503,7 +503,7 @@ export function InterfaceSettingsPanel({
                       imageCompressionSize: { ...imgSize, width: Number(e.target.value) || 1920 },
                     })
                   }
-                  className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-center text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-center text-xs outline-none"
                 />
                 <span className="text-xs text-gray-400">×</span>
                 <input
@@ -516,7 +516,7 @@ export function InterfaceSettingsPanel({
                       imageCompressionSize: { ...imgSize, height: Number(e.target.value) || 1920 },
                     })
                   }
-                  className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-center text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-center text-xs outline-none"
                 />
               </div>
             </SettingRow>

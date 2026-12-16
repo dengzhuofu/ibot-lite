@@ -110,7 +110,7 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
             value={String(section.response_watermark || '')}
             onChange={(e) => onChange('response_watermark', e.target.value)}
             placeholder={isZh ? '留空表示不添加水印...' : 'Optional watermark text appended to responses...'}
-            className="w-full rounded-xl border border-black/[0.08] bg-transparent p-2.5 text-xs outline-none dark:border-white/[0.12]"
+            className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-2.5 text-xs outline-none"
           />
         </div>
       </SettingSection>
@@ -191,7 +191,7 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
                   )
                 }
                 placeholder={isZh ? '输入公告内容...' : 'Enter announcement text...'}
-                className="h-8 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </div>
           ))}
@@ -264,13 +264,13 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
               value={newI18nKey}
               onChange={(e) => setNewI18nKey(e.target.value)}
               placeholder="key (e.g. nav.newChat)"
-              className="h-8 w-44 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-44 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
             />
             <input
               value={newI18nVal}
               onChange={(e) => setNewI18nVal(e.target.value)}
               placeholder={isZh ? '自定义文案' : 'Custom text'}
-              className="h-8 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
             />
             <SecondaryPillButton
               type="button"
@@ -326,7 +326,7 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
                   )
                 }
                 placeholder={isZh ? '名称' : 'Name'}
-                className="h-8 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
               />
               <input
                 value={h.url}
@@ -337,7 +337,7 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
                   )
                 }
                 placeholder="https://audit.company.com/webhook"
-                className="h-8 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
               />
               <input
                 value={h.events}
@@ -348,7 +348,7 @@ export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
                   )
                 }
                 placeholder="user.*,auth.*"
-                className="h-8 rounded-xl border border-black/[0.08] bg-transparent px-2.5 font-mono text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 font-mono text-xs outline-none"
               />
               <div className="flex items-center gap-1.5">
                 <PillSwitch
@@ -775,7 +775,7 @@ export function AdminEmailTab({ section, onChange }: AdminSectionProps) {
               type="number"
               value={Number(section.port || 587)}
               onChange={(e) => onChange('port', Number(e.target.value))}
-              className="h-8 w-24 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-24 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <PillSelect
               value={String(section.encryption || 'starttls')}
@@ -819,7 +819,7 @@ export function AdminEmailTab({ section, onChange }: AdminSectionProps) {
             <input
               value={String(section.from_name || 'iBot')}
               onChange={(e) => onChange('from_name', e.target.value)}
-              className="h-8 w-40 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-40 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <input
               type="number"
@@ -827,7 +827,7 @@ export function AdminEmailTab({ section, onChange }: AdminSectionProps) {
               max={120}
               value={Number(section.timeout || 20)}
               onChange={(e) => onChange('timeout', Number(e.target.value) || 20)}
-              className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
           </div>
         </SettingRow>
@@ -838,7 +838,7 @@ export function AdminEmailTab({ section, onChange }: AdminSectionProps) {
               value={testEmail}
               onChange={(e) => setTestEmail(e.target.value)}
               placeholder={isZh ? '测试收件邮箱' : 'Test recipient email'}
-              className="h-8 w-52 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-52 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <SecondaryPillButton
               type="button"
@@ -939,7 +939,7 @@ export function AdminInterfaceTab({ section, onChange }: AdminSectionProps) {
               value={Number(section.tool_search_threshold || 15)}
               onChange={(e) => onChange('tool_search_threshold', Number(e.target.value) || 15)}
               title="Threshold"
-              className="h-8 w-16 rounded-xl border border-black/[0.08] bg-transparent px-2 text-center text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-16 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-center text-xs outline-none"
             />
             <PillSwitch
               checked={Boolean(section.enable_tool_search)}
@@ -963,7 +963,7 @@ export function AdminInterfaceTab({ section, onChange }: AdminSectionProps) {
               value={String(section.title_generation_prompt || '')}
               onChange={(e) => onChange('title_generation_prompt', e.target.value)}
               placeholder={isZh ? '自定义标题生成 Prompt（留空使用内置默认）' : 'Custom title generation prompt template...'}
-              className="w-full rounded-xl border border-black/[0.08] bg-transparent p-2 text-xs outline-none dark:border-white/[0.12]"
+              className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-2 text-xs outline-none"
             />
           </div>
         )}
@@ -1017,7 +1017,7 @@ export function AdminInterfaceTab({ section, onChange }: AdminSectionProps) {
                   )
                 }
                 placeholder={isZh ? '卡片标题' : 'Card title'}
-                className="h-8 w-40 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-40 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
               />
               <input
                 value={s.content}
@@ -1028,7 +1028,7 @@ export function AdminInterfaceTab({ section, onChange }: AdminSectionProps) {
                   )
                 }
                 placeholder={isZh ? '点击后填入的提示词内容' : 'Prompt text'}
-                className="h-8 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
               />
               <button
                 type="button"

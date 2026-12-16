@@ -187,7 +187,7 @@ export function PersonalNotificationsTab() {
               onChange={(e) => setNotifEmail(e.target.value)}
               onBlur={() => void persistNotificationInfo(webhooks, notifEmail, emailDelivery)}
               placeholder={user?.email || 'you@company.com'}
-              className="h-8 w-60 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-60 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </SettingRow>
           <SettingRow
@@ -242,7 +242,7 @@ export function PersonalNotificationsTab() {
                 value={newHookUrl}
                 onChange={(e) => setNewHookUrl(e.target.value)}
                 placeholder="https://hooks.example.com/..."
-                className="h-9 min-w-[220px] flex-1 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-9 min-w-[220px] flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
               <PillSelect
                 value={newHookDelivery}

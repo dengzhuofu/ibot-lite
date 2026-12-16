@@ -3218,7 +3218,7 @@ export function WorkspacePage() {
               rows={5}
               value={mcpInvokeArgs}
               onChange={(e) => setMcpInvokeArgs(e.target.value)}
-              className="w-full rounded-xl border border-black/[0.08] bg-gray-50 p-3 font-mono text-xs outline-none focus:border-[#0e385f]"
+              className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 font-mono text-xs outline-none"
             />
           </label>
           <div className="flex justify-end gap-2">
@@ -3260,7 +3260,7 @@ export function WorkspacePage() {
             value={importUrlValue}
             onChange={(e) => setImportUrlValue(e.target.value)}
             placeholder="https://raw.githubusercontent.com/..."
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none focus:border-[#0e385f]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <div className="flex justify-end gap-2">
             <SecondaryPillButton type="button" onClick={() => setUrlImportModal(null)}>

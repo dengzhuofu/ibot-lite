@@ -190,7 +190,7 @@ export function DiffViewerModal({
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                className="min-h-0 flex-1 resize-none rounded-xl border border-black/[0.08] bg-gray-50/60 p-3 font-mono text-[12px] leading-relaxed text-gray-800 outline-none focus:border-[#0e385f] dark:border-white/[0.1] dark:bg-black/20 dark:text-gray-100"
+                className="min-h-0 flex-1 resize-none rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 font-mono text-[12px] leading-relaxed text-gray-800 outline-none dark:text-gray-100"
               />
             </div>
           )}

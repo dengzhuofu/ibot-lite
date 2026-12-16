@@ -736,7 +736,7 @@ export function KnowledgeDetailView({
                   <textarea
                     value={fileDraft}
                     onChange={(e) => setFileDraft(e.target.value)}
-                    className="h-full min-h-[380px] w-full resize-none rounded-xl border border-black/[0.08] bg-gray-50/70 p-4 font-mono text-xs leading-relaxed text-gray-800 outline-none focus:border-[#0e385f]"
+                    className="h-full min-h-[380px] w-full resize-none rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-4 font-mono text-xs leading-relaxed text-gray-800 outline-none"
                   />
                 ) : (
                   <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-relaxed text-gray-800 dark:text-gray-200">
@@ -859,7 +859,7 @@ export function KnowledgeDetailView({
             value={newDirName}
             onChange={(e) => setNewDirName(e.target.value)}
             placeholder={isZh ? '输入目录名称' : 'Directory name'}
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none focus:border-[#0e385f]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <div className="flex justify-end gap-2">
             <SecondaryPillButton type="button" onClick={() => setNewDirOpen(false)}>
@@ -884,7 +884,7 @@ export function KnowledgeDetailView({
             value={webpageUrl}
             onChange={(e) => setWebpageUrl(e.target.value)}
             placeholder="https://docs.example.com/guide"
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none focus:border-[#0e385f]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <div className="flex justify-end gap-2">
             <SecondaryPillButton type="button" onClick={() => setWebpageOpen(false)}>
@@ -910,7 +910,7 @@ export function KnowledgeDetailView({
             value={textTitle}
             onChange={(e) => setTextTitle(e.target.value)}
             placeholder={isZh ? '文档标题（如：采购制度.md）' : 'Document title'}
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-gray-50 px-3 text-xs outline-none focus:border-[#0e385f]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <textarea
             required
@@ -918,7 +918,7 @@ export function KnowledgeDetailView({
             value={textBody}
             onChange={(e) => setTextBody(e.target.value)}
             placeholder={isZh ? '粘贴或输入文本内容...' : 'Paste text content...'}
-            className="w-full rounded-xl border border-black/[0.08] bg-gray-50 p-3 text-xs outline-none focus:border-[#0e385f]"
+            className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 text-xs outline-none"
           />
           <div className="flex justify-end gap-2">
             <SecondaryPillButton type="button" onClick={() => setTextModalOpen(false)}>

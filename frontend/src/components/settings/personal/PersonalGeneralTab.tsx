@@ -221,7 +221,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setCustomFont(e.target.value)}
                 onBlur={() => setFontFamily(customFont.trim(), true)}
                 placeholder="e.g. Inter, sans-serif"
-                className="h-8 w-52 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-52 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
               <SecondaryPillButton type="button" onClick={() => setFontFamily(customFont.trim(), true)}>
                 {isZh ? '应用' : 'Apply'}
@@ -326,7 +326,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setTemperature(e.target.value)}
                 onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
-                className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-28 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </SettingRow>
             <SettingRow label="Top P" description="0.0 - 1.0">
@@ -339,7 +339,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setTopP(e.target.value)}
                 onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
-                className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-28 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </SettingRow>
             <SettingRow label="Max Tokens">
@@ -350,7 +350,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setMaxTokens(e.target.value)}
                 onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
-                className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-28 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </SettingRow>
             <SettingRow label="Seed">
@@ -360,7 +360,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setSeed(e.target.value)}
                 onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '随机' : 'Random'}
-                className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-28 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </SettingRow>
             <SettingRow label="Stop Sequences" description={isZh ? '多个停止词用英文逗号分隔' : 'Comma-separated'}>
@@ -369,7 +369,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setStopSeq(e.target.value)}
                 onBlur={() => void persistPromptAndParams()}
                 placeholder="e.g. END,###"
-                className="h-8 w-44 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-44 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </SettingRow>
             <SettingRow label="Frequency / Presence Penalty">
@@ -383,7 +383,7 @@ export function PersonalGeneralTab() {
                   onChange={(e) => setFreqPenalty(e.target.value)}
                   onBlur={() => void persistPromptAndParams()}
                   placeholder="Freq"
-                  className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
                 />
                 <input
                   type="number"
@@ -394,7 +394,7 @@ export function PersonalGeneralTab() {
                   onChange={(e) => setPresPenalty(e.target.value)}
                   onBlur={() => void persistPromptAndParams()}
                   placeholder="Pres"
-                  className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
                 />
               </div>
             </SettingRow>
@@ -408,7 +408,7 @@ export function PersonalGeneralTab() {
                 onChange={(e) => setCompactThreshold(e.target.value)}
                 onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
-                className="h-8 w-32 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-32 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </SettingRow>
             <SettingRow label={isZh ? '函数调用模式' : 'Function Calling'}>
@@ -465,7 +465,7 @@ export function PersonalGeneralTab() {
                     }
                     onBlur={() => void persistPromptAndParams()}
                     placeholder="param_key"
-                    className="h-8 w-40 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                    className="h-8 w-40 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
                   />
                   <input
                     value={item.value}
@@ -476,7 +476,7 @@ export function PersonalGeneralTab() {
                     }
                     onBlur={() => void persistPromptAndParams()}
                     placeholder='JSON or string value'
-                    className="h-8 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                    className="h-8 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
                   />
                   <button
                     type="button"

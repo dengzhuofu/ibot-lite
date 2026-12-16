@@ -300,33 +300,33 @@ export function CalendarPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={isZh ? '日程标题' : 'Event title'}
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-sm outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
           />
           <div className="grid grid-cols-3 gap-2">
             <input
               type="date"
               value={dateStr}
               onChange={(e) => setDateStr(e.target.value)}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
             <input
               type="time"
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
             <input
               type="time"
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
           </div>
           <input
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder={isZh ? '地点或会议链接' : 'Location or meeting link'}
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryPillButton type="button" onClick={() => setShowAdd(false)}>

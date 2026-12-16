@@ -256,13 +256,13 @@ export function ChannelsPage() {
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Channel Name"
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-sm outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
           />
           <input
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
             placeholder="Description (optional)"
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-sm outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
           />
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryPillButton type="button" onClick={() => setCreateOpen(false)}>

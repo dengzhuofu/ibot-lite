@@ -147,14 +147,14 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
               value={String(section.milvus_uri || '')}
               onChange={(e) => onChange('milvus_uri', e.target.value)}
               placeholder="http://127.0.0.1:19530"
-              className="h-8 w-44 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-44 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
             />
             <input
               type="password"
               value={String(section.milvus_token || '')}
               onChange={(e) => onChange('milvus_token', e.target.value)}
               placeholder="Token"
-              className="h-8 w-24 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-24 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
             />
             <SecondaryPillButton
               type="button"
@@ -179,14 +179,14 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
               value={String(section.qdrant_url || '')}
               onChange={(e) => onChange('qdrant_url', e.target.value)}
               placeholder="http://127.0.0.1:6333"
-              className="h-8 w-44 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-44 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
             />
             <input
               type="password"
               value={String(section.qdrant_api_key || '')}
               onChange={(e) => onChange('qdrant_api_key', e.target.value)}
               placeholder="API Key"
-              className="h-8 w-24 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-24 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
             />
             <SecondaryPillButton
               type="button"
@@ -296,7 +296,7 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
               min={0}
               value={Number(section.chunk_overlap || 100)}
               onChange={(e) => onChange('chunk_overlap', Number(e.target.value) || 0)}
-              className="h-8 w-24 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-24 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </div>
         </SettingRow>
@@ -345,7 +345,7 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
               min={1}
               value={Number(section.embedding_batch_size || 16)}
               onChange={(e) => onChange('embedding_batch_size', Number(e.target.value) || 16)}
-              className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
             <input
               type="number"
@@ -354,7 +354,7 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
               onChange={(e) =>
                 onChange('embedding_concurrent_requests', Number(e.target.value) || 4)
               }
-              className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
           </div>
         </SettingRow>
@@ -412,13 +412,13 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
                   value={String(section.reranking_model || '')}
                   onChange={(e) => onChange('reranking_model', e.target.value)}
                   placeholder="bge-reranker-v2-m3"
-                  className="h-8 w-36 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-36 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
                 />
                 <input
                   value={String(section.reranking_api_base || '')}
                   onChange={(e) => onChange('reranking_api_base', e.target.value)}
                   placeholder="https://.../rerank"
-                  className="h-8 w-44 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-44 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
                 />
               </div>
             </SettingRow>
@@ -441,7 +441,7 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
             value={String(section.rag_template || '')}
             onChange={(e) => onChange('rag_template', e.target.value)}
             placeholder={isZh ? '留空使用内置默认模板（支持 {{CONTEXT}} 与 {{QUERY}} 占位符）' : 'Leave blank for default template ({{CONTEXT}}, {{QUERY}})'}
-            className="w-full rounded-xl border border-black/[0.08] bg-transparent p-2.5 text-xs outline-none dark:border-white/[0.12]"
+            className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-2.5 text-xs outline-none"
           />
         </div>
       </SettingSection>
@@ -558,7 +558,7 @@ export function AdminWebSearchTab({ section, onChange }: AdminSectionProps) {
               max={20}
               value={Number(section.max_results || 5)}
               onChange={(e) => onChange('max_results', Number(e.target.value) || 5)}
-              className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
             <input
               type="number"
@@ -566,7 +566,7 @@ export function AdminWebSearchTab({ section, onChange }: AdminSectionProps) {
               max={20}
               value={Number(section.concurrent_requests || 5)}
               onChange={(e) => onChange('concurrent_requests', Number(e.target.value) || 5)}
-              className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
+              className="h-8 w-20 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2 text-xs outline-none"
             />
           </div>
         </SettingRow>
@@ -795,7 +795,7 @@ export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
               value={ekName}
               onChange={(e) => setEkName(e.target.value)}
               placeholder={isZh ? '名称 (如：研发知识库)' : 'Name'}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <PillSelect
               value={ekProvider}
@@ -812,7 +812,7 @@ export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
             value={ekEndpoint}
             onChange={(e) => setEkEndpoint(e.target.value)}
             placeholder="https://rag.internal/api/v1/retrieve"
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
             <input
@@ -820,7 +820,7 @@ export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
               value={ekKey}
               onChange={(e) => setEkKey(e.target.value)}
               placeholder="API Key / Bearer Token"
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <input
               type="number"
@@ -829,14 +829,14 @@ export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
               value={ekTimeout}
               onChange={(e) => setEkTimeout(Number(e.target.value) || 15)}
               placeholder="Timeout (s)"
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </div>
           <input
             value={ekDesc}
             onChange={(e) => setEkDesc(e.target.value)}
             placeholder={isZh ? '描述 (可选)' : 'Description'}
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           {ekTestResult && (
             <div

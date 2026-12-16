@@ -639,7 +639,7 @@ export function AdminPage() {
                       toast.error(err instanceof Error ? err.message : String(err));
                     }
                   }}
-                  className="h-8 w-28 rounded-full border border-black/[0.08] bg-transparent px-3 text-right text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-28 rounded-full bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-right text-xs outline-none"
                 />
               </SettingRow>
               <div className="px-4 py-3.5">
@@ -994,7 +994,7 @@ export function AdminPage() {
               value={fnName}
               onChange={(e) => setFnName(e.target.value)}
               placeholder="Function Name"
-              className="h-9 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <PillSelect
               value={fnType}
@@ -1010,13 +1010,13 @@ export function AdminPage() {
             value={fnDesc}
             onChange={(e) => setFnDesc(e.target.value)}
             placeholder="Description"
-            className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <textarea
             rows={7}
             value={fnCode}
             onChange={(e) => setFnCode(e.target.value)}
-            className="w-full rounded-xl border border-black/[0.08] bg-transparent p-3 font-mono text-xs outline-none dark:border-white/[0.12]"
+            className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 font-mono text-xs outline-none"
           />
           <div className="flex justify-end gap-2 pt-2">
             <SecondaryPillButton type="button" onClick={() => setFnModalOpen(false)}>

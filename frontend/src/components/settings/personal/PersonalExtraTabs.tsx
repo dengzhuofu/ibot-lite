@@ -85,7 +85,7 @@ export function PersonalPersonalizationTab() {
                   ? '添加一条记忆（如：输出周报时始终使用要点列表）'
                   : 'Add a memory (e.g. Always reply concisely with bullets)'
               }
-              className="h-9 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-3 text-[13px] outline-none dark:border-white/[0.12]"
+              className="h-9 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-[13px] outline-none"
             />
             <PrimaryPillButton
               type="button"
@@ -140,7 +140,7 @@ export function PersonalPersonalizationTab() {
                   <input
                     value={editingText}
                     onChange={(e) => setEditingText(e.target.value)}
-                    className="h-8 flex-1 rounded-xl border border-[#0e385f]/35 bg-transparent px-3 text-xs outline-none dark:border-[#2a689e]/50"
+                    className="h-8 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
                   />
                   <button
                     type="button"
@@ -914,20 +914,20 @@ export function PersonalDirectConnectionsTab({ mode }: { mode: 'models' | 'tools
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={isZh ? '名称' : 'Name'}
-          className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+          className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
         />
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="https://.../v1"
-          className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+          className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
         />
         <input
           type="password"
           value={key}
           onChange={(e) => setKey(e.target.value)}
           placeholder="API Key / Bearer Token"
-          className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+          className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
         />
       </div>
       <div className="flex justify-end px-4 pb-3">

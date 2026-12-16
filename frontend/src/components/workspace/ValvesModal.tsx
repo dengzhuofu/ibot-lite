@@ -213,7 +213,7 @@ export function ValvesModal({
                 rows={8}
                 value={rawJson}
                 onChange={(e) => setRawJson(e.target.value)}
-                className="w-full rounded-xl border border-black/[0.08] bg-gray-50/70 p-3 font-mono text-xs text-gray-800 outline-none focus:border-[#0e385f]"
+                className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-3 font-mono text-xs text-gray-800 outline-none"
               />
             </div>
           )}

@@ -265,7 +265,7 @@ export function PersonalAccountTab() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={() => void handleSaveProfile()}
-            className="h-8 w-56 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-8 w-56 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
         </SettingRow>
         <SettingRow
@@ -277,7 +277,7 @@ export function PersonalAccountTab() {
             onChange={(e) => setBio(e.target.value)}
             onBlur={() => void handleSaveProfile()}
             placeholder={isZh ? '例如：供应链运营 / 偏向简洁要点输出' : 'e.g. Product Engineer'}
-            className="h-8 w-64 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-8 w-64 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
         </SettingRow>
         <SettingRow label={isZh ? '性别' : 'Gender'}>
@@ -304,7 +304,7 @@ export function PersonalAccountTab() {
               setBirthDate(v);
               void handleSaveProfile({ birthDate: v });
             }}
-            className="h-8 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-8 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
         </SettingRow>
       </SettingSection>
@@ -335,7 +335,7 @@ export function PersonalAccountTab() {
                   }
                   onBlur={() => void handleSaveProfile()}
                   placeholder="department_name"
-                  className="h-8 w-40 rounded-xl border border-black/[0.08] bg-transparent px-2.5 font-mono text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 w-40 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 font-mono text-xs outline-none"
                 />
                 <input
                   value={v.value}
@@ -346,7 +346,7 @@ export function PersonalAccountTab() {
                   }
                   onBlur={() => void handleSaveProfile()}
                   placeholder={isZh ? '变量值' : 'Value'}
-                  className="h-8 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
+                  className="h-8 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-2.5 text-xs outline-none"
                 />
                 <button
                   type="button"
@@ -400,21 +400,21 @@ export function PersonalAccountTab() {
               value={curPw}
               onChange={(e) => setCurPw(e.target.value)}
               placeholder={isZh ? '当前密码' : 'Current Password'}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <input
               type="password"
               value={newPw}
               onChange={(e) => setNewPw(e.target.value)}
               placeholder={isZh ? '新密码 (至少6位)' : 'New Password (min 6)'}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
             <input
               type="password"
               value={confirmPw}
               onChange={(e) => setConfirmPw(e.target.value)}
               placeholder={isZh ? '确认新密码' : 'Confirm New Password'}
-              className="h-9 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </div>
           <div className="flex justify-end px-4 pb-3">
@@ -438,7 +438,7 @@ export function PersonalAccountTab() {
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
                 placeholder="6-digit code"
-                className="h-8 w-28 rounded-full border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-8 w-28 rounded-full bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
               <SecondaryPillButton
                 disabled={busy}
@@ -495,7 +495,7 @@ export function PersonalAccountTab() {
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
                 placeholder="6-digit code"
-                className="h-8 w-36 rounded-full border border-black/[0.1] bg-transparent px-3 text-center text-xs outline-none dark:border-white/[0.14]"
+                className="h-8 w-36 rounded-full bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-center text-xs outline-none"
               />
               <PrimaryPillButton
                 disabled={busy}

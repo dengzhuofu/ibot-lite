@@ -1291,7 +1291,7 @@ export function Sidebar() {
               value={newChannelName}
               onChange={(e) => setNewChannelName(e.target.value)}
               placeholder="e.g. engineering"
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-sm outline-none focus:border-[#0e385f] dark:border-white/[0.12] dark:focus:border-[#2a689e]"
+              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
             />
           </div>
           <div>
@@ -1300,7 +1300,7 @@ export function Sidebar() {
               value={newChannelDesc}
               onChange={(e) => setNewChannelDesc(e.target.value)}
               placeholder="Optional description"
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-sm outline-none focus:border-[#0e385f] dark:border-white/[0.12] dark:focus:border-[#2a689e]"
+              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
             />
           </div>
           <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
@@ -1337,7 +1337,7 @@ export function Sidebar() {
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
               placeholder="e.g. Project Docs"
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-sm outline-none focus:border-[#0e385f] dark:border-white/[0.12] dark:focus:border-[#2a689e]"
+              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">

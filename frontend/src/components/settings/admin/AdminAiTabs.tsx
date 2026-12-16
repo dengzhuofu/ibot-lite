@@ -277,7 +277,7 @@ export function AdminConnectionsTab() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Internal vLLM"
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </div>
             <div>
@@ -299,7 +299,7 @@ export function AdminConnectionsTab() {
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder={providerType === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com/v1'}
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </div>
 
@@ -312,7 +312,7 @@ export function AdminConnectionsTab() {
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder="sk-..."
-              className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
             />
           </div>
 
@@ -325,7 +325,7 @@ export function AdminConnectionsTab() {
                 value={prefixId}
                 onChange={(e) => setPrefixId(e.target.value)}
                 placeholder="e.g. azure"
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </div>
             <div>
@@ -336,7 +336,7 @@ export function AdminConnectionsTab() {
                 value={modelWhitelist}
                 onChange={(e) => setModelWhitelist(e.target.value)}
                 placeholder="gpt-4o, qwen2.5-72b"
-                className="h-9 w-full rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+                className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
               />
             </div>
           </div>
@@ -350,7 +350,7 @@ export function AdminConnectionsTab() {
               value={headersJson}
               onChange={(e) => setHeadersJson(e.target.value)}
               placeholder='{"X-Custom-Header": "value"}'
-              className="w-full rounded-xl border border-black/[0.08] bg-transparent p-2.5 font-mono text-xs outline-none dark:border-white/[0.12]"
+              className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-2.5 font-mono text-xs outline-none"
             />
           </div>
 
@@ -657,7 +657,7 @@ export function AdminModelsTab({ section, onChange }: AdminSectionProps) {
             value={newGroupName}
             onChange={(e) => setNewGroupName(e.target.value)}
             placeholder={isZh ? '新建智能体分组名称' : 'New model group name'}
-            className="h-9 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
+            className="h-9 flex-1 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
           />
           <PrimaryPillButton
             type="button"
@@ -781,7 +781,7 @@ export function AdminSubagentsTab({ section, onChange }: AdminSectionProps) {
             value={String(section.system_prompt || '')}
             onChange={(e) => onChange('system_prompt', e.target.value)}
             placeholder={isZh ? '你是企业子代理助手，负责专注完成被委派的子任务...' : 'You are a focused sub-agent...'}
-            className="w-full rounded-xl border border-black/[0.08] bg-transparent p-2.5 text-xs outline-none dark:border-white/[0.12]"
+            className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-2.5 text-xs outline-none"
           />
         </div>
       </SettingSection>
