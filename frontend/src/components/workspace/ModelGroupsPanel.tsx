@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Folder,
   Globe,
   GripVertical,
   Lock,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type AccessGrant, type ModelGroupItem, type ModelItem } from '@/api/client';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { AccessControlModal, AccessControlPanel } from './AccessControlModal';
@@ -263,22 +265,20 @@ export function ModelGroupsPanel({
       </div>
 
       {groups.length === 0 ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl bg-gray-50 px-4 py-3 text-xs text-gray-600 dark:bg-gray-850/65 dark:text-gray-300">
-          <span>
-            {isZh
-              ? '暂无智能体分组。创建一个分组并将智能体归入其中。'
-              : 'No agent groups yet. Create one and add agents to it.'}
-          </span>
-          {(isAdmin || canCreateGroup) && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="shrink-0 cursor-pointer font-medium text-gray-900 hover:underline dark:text-gray-100"
-            >
-              {isZh ? '创建智能体分组' : 'Create Agent Group'}
-            </button>
-          )}
-        </div>
+        <EmptyState
+          variant="compact"
+          icon={<Folder className="size-4" strokeWidth={1.6} />}
+          title={isZh ? '暂无智能体分组' : 'No agent groups yet'}
+          description={isZh ? '创建分组并将智能体归入其中' : 'Organize agents into groups'}
+          actionLabel={
+            isAdmin || canCreateGroup
+              ? isZh
+                ? '创建智能体分组'
+                : 'Create Agent Group'
+              : undefined
+          }
+          onAction={isAdmin || canCreateGroup ? openCreateModal : undefined}
+        />
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2.5">
           {groups.map((group) => {

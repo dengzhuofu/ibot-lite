@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, Check, Info, Loader2 } from 'lucide-react';
 import { Toaster } from 'sonner';
 import { AppShell } from '@/components/layout/AppShell';
+import { AppShellSkeleton } from '@/components/ui/Skeletons';
 import { AdminPage } from '@/pages/AdminPage';
 import { AppViewPage } from '@/pages/AppViewPage';
 import { AuthPage } from '@/pages/AuthPage';
@@ -19,27 +20,7 @@ import { useUiStore } from '@/stores/ui';
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading, initialized } = useAuthStore();
   if (!initialized || loading) {
-    return (
-      <div
-        className="flex h-dvh w-screen flex-col items-center justify-center gap-4 text-white"
-        style={{
-          background: 'radial-gradient(circle at 50% 48%, #1d5585 0%, #0e385f 62%, #0a2947 100%)',
-        }}
-      >
-        <div className="flex items-center gap-2.5">
-          <img src="/ibot-avatar.png" alt="iBot" className="size-10 rounded-full" draggable={false} />
-          <span className="text-3xl font-bold tracking-tight">
-            <span className="ibot-wordmark-i" style={{ ['--ibot-wordmark-i-stem' as string]: '#ffffff' }}>
-              i
-            </span>
-            <span className="text-white">Bot</span>
-          </span>
-        </div>
-        <div className="h-[1.5px] w-28 overflow-hidden rounded-full bg-white/15">
-          <div className="h-full w-1/2 animate-pulse rounded-full bg-white/60" />
-        </div>
-      </div>
-    );
+    return <AppShellSkeleton />;
   }
   if (!user) {
     return <Navigate to="/auth" replace />;

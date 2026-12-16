@@ -24,6 +24,7 @@ import {
   Pencil,
   Pin,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   Search,
@@ -54,7 +55,9 @@ import {
   type WebAppGroupItem,
   type WebAppItem,
 } from '@/api/client';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
+import { WorkspaceGridSkeleton } from '@/components/ui/Skeletons';
 import {
   PillSelect,
   PillSwitch,
@@ -255,30 +258,35 @@ export function WorkspacePage() {
   const [mcpInvokeOutput, setMcpInvokeOutput] = useState('');
   const [mcpInvoking, setMcpInvoking] = useState(false);
   const importToolsRef = useRef<HTMLInputElement | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const loadAll = async () => {
-    const [m, mg, k, p, s, wa, wag, tl, fn, mc] = await Promise.all([
-      api.listModels(true).catch(() => []),
-      api.listModelGroups().catch(() => []),
-      api.listKnowledge().catch(() => []),
-      api.listPrompts().catch(() => []),
-      api.listSkills().catch(() => []),
-      api.listWebApps().catch(() => []),
-      api.listWebAppGroups().catch(() => []),
-      api.listTools().catch(() => []),
-      api.listFunctions().catch(() => []),
-      api.listMcpServers().catch(() => []),
-    ]);
-    setModels(m);
-    setModelGroups(mg);
-    setKnowledgeBases(k);
-    setPrompts(p);
-    setSkills(s);
-    setWebApps(wa);
-    setWebAppGroups(wag);
-    setTools(tl);
-    setFunctions(fn);
-    setMcpServers(mc);
+    try {
+      const [m, mg, k, p, s, wa, wag, tl, fn, mc] = await Promise.all([
+        api.listModels(true).catch(() => []),
+        api.listModelGroups().catch(() => []),
+        api.listKnowledge().catch(() => []),
+        api.listPrompts().catch(() => []),
+        api.listSkills().catch(() => []),
+        api.listWebApps().catch(() => []),
+        api.listWebAppGroups().catch(() => []),
+        api.listTools().catch(() => []),
+        api.listFunctions().catch(() => []),
+        api.listMcpServers().catch(() => []),
+      ]);
+      setModels(m);
+      setModelGroups(mg);
+      setKnowledgeBases(k);
+      setPrompts(p);
+      setSkills(s);
+      setWebApps(wa);
+      setWebAppGroups(wag);
+      setTools(tl);
+      setFunctions(fn);
+      setMcpServers(mc);
+    } finally {
+      setInitialLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1231,6 +1239,13 @@ export function WorkspacePage() {
             : 'overflow-y-auto px-4 pb-6 sm:px-6'
         }`}
       >
+        {/* Initial skeleton loading */}
+        {initialLoading ? (
+          <div className="pt-2">
+            <WorkspaceGridSkeleton />
+          </div>
+        ) : (
+        <>
         {/* 1. AGENTS / MODELS TAB */}
         {tab === 'models' && (
           <div className="space-y-0">
@@ -1273,9 +1288,18 @@ export function WorkspacePage() {
               </div>
 
               {filteredModels.length === 0 ? (
-                <div className="py-16 text-center text-sm text-gray-400">
-                  {isZh ? '暂无匹配的智能体，点击右上角「+ 创建Agent」新建' : 'No agents found'}
-                </div>
+                <EmptyState
+                  variant="page"
+                  icon={<Sparkles className="size-5" strokeWidth={1.6} />}
+                  title={isZh ? '暂无智能体' : 'No agents found'}
+                  description={
+                    isZh
+                      ? '创建专属智能体，配置系统提示词、知识库与工具'
+                      : 'Create custom agents with prompts, knowledge, and tools'
+                  }
+                  actionLabel={isZh ? '创建 Agent' : 'New Agent'}
+                  onAction={() => setAgentEditorState({ open: true, model: null })}
+                />
               ) : viewMode === 'grid' ? (
                 <div
                   id="model-list"
@@ -1738,9 +1762,18 @@ export function WorkspacePage() {
               </div>
 
               {filteredKbs.length === 0 ? (
-                <div className="py-16 text-center text-sm text-gray-400">
-                  {isZh ? '暂无知识库，点击右上角「+ 创建知识库」新建' : 'No knowledge bases yet'}
-                </div>
+                <EmptyState
+                  variant="page"
+                  icon={<BookOpen className="size-5" strokeWidth={1.6} />}
+                  title={isZh ? '暂无知识库' : 'No knowledge bases yet'}
+                  description={
+                    isZh
+                      ? '上传文档构建向量检索知识库，供智能体与对话引用'
+                      : 'Upload documents to build searchable knowledge bases'
+                  }
+                  actionLabel={isZh ? '创建知识库' : 'New Knowledge'}
+                  onAction={() => setKbModalOpen(true)}
+                />
               ) : (
                 <div
                   className={
@@ -1859,9 +1892,18 @@ export function WorkspacePage() {
             </div>
 
             {filteredPrompts.length === 0 ? (
-              <div className="py-16 text-center text-sm text-gray-400">
-                {isZh ? '暂无提示词，点击右上角「+ 创建」新建 / 指令模板' : 'No prompts yet'}
-              </div>
+              <EmptyState
+                variant="page"
+                icon={<FileText className="size-5" strokeWidth={1.6} />}
+                title={isZh ? '暂无提示词' : 'No prompts yet'}
+                description={
+                  isZh
+                    ? '新建 / 指令模板，在对话中快速复用高频提示词'
+                    : 'Create slash-command prompt templates for quick reuse'
+                }
+                actionLabel={isZh ? '创建提示词' : 'New Prompt'}
+                onAction={() => openCreatePrompt(null)}
+              />
             ) : (
               <div
                 className={
@@ -2081,9 +2123,18 @@ export function WorkspacePage() {
               </div>
 
               {filteredSkills.length === 0 ? (
-                <div className="py-16 text-center text-sm text-gray-400">
-                  {isZh ? '暂无技能，点击右上角「+ 创建技能」编写 SKILL.md' : 'No skills yet'}
-                </div>
+                <EmptyState
+                  variant="page"
+                  icon={<Zap className="size-5" strokeWidth={1.6} />}
+                  title={isZh ? '暂无技能' : 'No skills yet'}
+                  description={
+                    isZh
+                      ? '编写 SKILL.md 流程规范，为智能体注入专业领域能力'
+                      : 'Author SKILL.md playbooks to extend agent capabilities'
+                  }
+                  actionLabel={isZh ? '创建技能' : 'New Skill'}
+                  onAction={() => setSkillEditorState({ open: true, skill: null })}
+                />
               ) : (
                 <div
                   className={
@@ -2272,9 +2323,18 @@ export function WorkspacePage() {
                   </div>
 
                   {filteredMcps.length === 0 ? (
-                    <div className="rounded-2xl bg-gray-50 px-4 py-4 text-xs text-gray-400 dark:bg-gray-850/65">
-                      {isZh ? '暂未接入 MCP 工具服务' : 'No MCP servers registered yet'}
-                    </div>
+                    <EmptyState
+                      variant="compact"
+                      icon={<Plug className="size-4" strokeWidth={1.6} />}
+                      title={isZh ? '暂未接入 MCP 服务' : 'No MCP servers yet'}
+                      description={
+                        isZh
+                          ? '通过 MCP 协议接入外部工具服务'
+                          : 'Connect external tool servers via MCP'
+                      }
+                      actionLabel={isZh ? '接入 MCP' : 'Add MCP'}
+                      onAction={() => openMcpModal(null)}
+                    />
                   ) : (
                     <div
                       className={
@@ -2477,9 +2537,18 @@ export function WorkspacePage() {
                   </div>
 
                   {filteredTools.length === 0 ? (
-                    <div className="rounded-2xl bg-gray-50 px-4 py-4 text-xs text-gray-400 dark:bg-gray-850/65">
-                      {isZh ? '暂无自定义 Python 工具' : 'No custom tools yet'}
-                    </div>
+                    <EmptyState
+                      variant="compact"
+                      icon={<Wrench className="size-4" strokeWidth={1.6} />}
+                      title={isZh ? '暂无自定义工具' : 'No custom tools yet'}
+                      description={
+                        isZh
+                          ? '编写 Python 工具扩展智能体能力'
+                          : 'Write Python tools to extend agents'
+                      }
+                      actionLabel={isZh ? '新建工具' : 'New Tool'}
+                      onAction={() => setToolEditorState({ open: true, tool: null })}
+                    />
                   ) : (
                     <div
                       className={
@@ -2621,6 +2690,8 @@ export function WorkspacePage() {
                 </section>
               )}
             </div>
+        )}
+        </>
         )}
       </div>
 

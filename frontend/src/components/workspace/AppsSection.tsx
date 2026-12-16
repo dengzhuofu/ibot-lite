@@ -31,6 +31,7 @@ import {
   type WebAppGroupItem,
   type WebAppItem,
 } from '@/api/client';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import {
   PillSelect,
@@ -430,26 +431,20 @@ export function AppsSection({
         </div>
 
         {groups.length === 0 ? (
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-gray-50 px-4 py-3 text-xs text-gray-600 dark:bg-gray-850/65 dark:text-gray-300">
-            <span>
-              {isZh
-                ? '暂无 APP 分组。创建分组后可将企业应用归类并共享到侧边栏。'
-                : 'No APP groups yet. Create one to organize and share web apps.'}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingGroup(null);
-                setGrpName('');
-                setGrpDesc('');
-                setGrpGrants([]);
-                setGroupModalOpen(true);
-              }}
-              className="shrink-0 font-medium text-gray-900 hover:underline dark:text-gray-100"
-            >
-              {isZh ? '创建 APP 分组' : 'Create APP Group'}
-            </button>
-          </div>
+          <EmptyState
+            variant="compact"
+            icon={<Folder className="size-4" strokeWidth={1.6} />}
+            title={isZh ? '暂无 APP 分组' : 'No APP groups yet'}
+            description={isZh ? '分组归类并共享到侧边栏' : 'Organize and share web apps'}
+            actionLabel={isZh ? '创建 APP 分组' : 'Create APP Group'}
+            onAction={() => {
+              setEditingGroup(null);
+              setGrpName('');
+              setGrpDesc('');
+              setGrpGrants([]);
+              setGroupModalOpen(true);
+            }}
+          />
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2.5">
             {groups.map((grp) => {
@@ -770,9 +765,27 @@ export function AppsSection({
 
       {/* APPS GRID / LIST */}
       {filteredApps.length === 0 ? (
-        <div className="py-16 text-center text-sm text-gray-400">
-          {isZh ? '暂无 APP，点击右上角「+ 创建」添加内嵌企业应用' : 'No APPs yet'}
-        </div>
+        <EmptyState
+          variant="page"
+          icon={<LayoutGrid className="size-5" strokeWidth={1.6} />}
+          title={isZh ? '暂无 APP' : 'No APPs yet'}
+          description={
+            isZh
+              ? '添加内嵌企业应用，统一挂载到工作空间与侧边栏'
+              : 'Add embedded enterprise apps to your workspace'
+          }
+          actionLabel={isZh ? '创建 APP' : 'Create APP'}
+          onAction={() => {
+            setEditingApp(null);
+            setAppName('');
+            setAppUrl('');
+            setAppDesc('');
+            setAppGroupId(
+              selectedGroupId && selectedGroupId !== UNGROUPED_ID ? selectedGroupId : ''
+            );
+            setLocalEditModalOpen(true);
+          }}
+        />
       ) : (
         <div
           className={
