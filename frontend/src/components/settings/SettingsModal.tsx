@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, Loader2, Search, User as UserIcon, X } from 'lucide-react';
+import { ChevronRight, Search, User as UserIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { notifyUpdated } from '@/utils/notify';
@@ -71,11 +71,9 @@ export function SettingsModal() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sysSettings, setSysSettings] = useState<Record<string, Record<string, unknown>>>({});
   const [busy, setBusy] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   const latestSysRef = useRef<Record<string, Record<string, unknown>>>({});
   const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const savedHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     latestSysRef.current = sysSettings;
@@ -93,18 +91,13 @@ export function SettingsModal() {
       }
       const payload = overrideData ?? latestSysRef.current[section] ?? {};
       setBusy(true);
-      setSaveStatus('saving');
       try {
         const updated = await api.updateSystemSetting(section, payload);
         latestSysRef.current = { ...latestSysRef.current, [section]: updated };
         setSysSettings((prev) => ({ ...prev, [section]: updated }));
         await refreshUser();
-        setSaveStatus('saved');
         notifyUpdated(isZh, isZh ? '设置已更新' : 'Settings updated');
-        if (savedHideTimerRef.current) clearTimeout(savedHideTimerRef.current);
-        savedHideTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2200);
       } catch (err) {
-        setSaveStatus('idle');
         toast.error(err instanceof Error ? err.message : String(err));
       } finally {
         setBusy(false);
@@ -234,7 +227,7 @@ export function SettingsModal() {
         ? [
             {
               id: 'usage',
-              label: isZh ? '使用统计' : 'Usage',
+              label: isZh ? '用量' : 'Usage',
               group: isZh ? '数据' : 'Data',
               keywords: 'usage 用量 统计 token models 模型排行 tools 工具',
             },
@@ -397,7 +390,6 @@ export function SettingsModal() {
       void persistSectionNow(section, nextSection);
     } else {
       if (timersRef.current[section]) clearTimeout(timersRef.current[section]);
-      setSaveStatus('saving');
       timersRef.current[section] = setTimeout(() => {
         void persistSectionNow(section);
       }, 650);
@@ -621,26 +613,9 @@ export function SettingsModal() {
           </button>
 
           <div className="settings-padded flex-1 space-y-5 overflow-y-auto pb-4">
-            <div className="flex items-center justify-between gap-3 pr-8">
-              <h2 className="text-[20px] font-normal tracking-tight text-gray-900 dark:text-white">
-                {currentTitle}
-              </h2>
-              {saveStatus !== 'idle' && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-1 text-[11px] text-gray-500 dark:bg-white/[0.06] dark:text-gray-300">
-                  {saveStatus === 'saving' ? (
-                    <>
-                      <Loader2 className="size-3 animate-spin" />
-                      <span>{isZh ? '保存中...' : 'Saving...'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="size-3 text-emerald-500" />
-                      <span>{isZh ? '已自动保存' : 'Saved'}</span>
-                    </>
-                  )}
-                </span>
-              )}
-            </div>
+            <h2 className="pr-8 text-[20px] font-normal tracking-tight text-gray-900 dark:text-white">
+              {currentTitle}
+            </h2>
 
             {/* PERSONAL TABS */}
             {settingsTab === 'general' && <PersonalGeneralTab />}

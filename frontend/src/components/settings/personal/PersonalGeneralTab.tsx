@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { notifyUpdated } from '@/utils/notify';
@@ -259,41 +259,51 @@ export function PersonalGeneralTab() {
         </SettingRow>
       </SettingSection>
 
-      {/* Personal default System Prompt */}
+      {/* Personal default System Prompt — borderless inside SettingSection matching old iBot General.svelte */}
       <SettingSection
-        title={isZh ? '个人默认系统提示词' : 'System Prompt'}
+        title={isZh ? '系统提示词' : 'System Prompt'}
         description={
           isZh
             ? '自动附加到您的所有新对话中（不会覆盖智能体专属设定）'
             : 'Applied as your default instruction across conversations'
         }
       >
-        <div className="p-3">
-          <textarea
-            rows={4}
-            value={systemPrompt}
-            onChange={(e) => setSystemPrompt(e.target.value)}
-            onBlur={() => void persistPromptAndParams()}
-            placeholder={
-              isZh
-                ? '输入您的默认系统提示词（留空则使用系统默认，失焦自动保存）...'
-                : 'Enter your default system prompt (auto-saves on blur)...'
-            }
-            className="w-full resize-y rounded-xl border border-black/[0.06] bg-gray-50/60 p-3 text-[13px] outline-none focus:border-[#0e385f]/40 dark:border-white/[0.08] dark:bg-white/[0.03]"
-          />
-        </div>
+        <textarea
+          rows={3}
+          value={systemPrompt}
+          onChange={(e) => setSystemPrompt(e.target.value)}
+          onBlur={() => void persistPromptAndParams()}
+          placeholder={
+            isZh
+              ? '在此输入系统提示词...'
+              : 'Enter system prompt here...'
+          }
+          className="w-full resize-y border-0 bg-transparent px-4 py-3 text-[13px] text-gray-800 outline-none placeholder:text-gray-400 dark:text-gray-200 dark:placeholder:text-gray-500"
+        />
       </SettingSection>
 
-      {/* Collapsible Advanced Inference Parameters */}
-      <SettingSection title={isZh ? '高级推理参数' : 'Advanced Parameters'}>
-        <button
-          type="button"
-          onClick={() => setShowAdvanced((v) => !v)}
-          className="flex w-full items-center justify-between px-4 py-3 text-left text-[13px] text-gray-700 hover:bg-black/[0.02] dark:text-gray-200 dark:hover:bg-white/[0.02]"
+      {/* Collapsible Advanced Inference Parameters matching old iBot General.svelte */}
+      <SettingSection title={isZh ? '高级参数' : 'Advanced Parameters'}>
+        <SettingRow
+          label={isZh ? '模型参数' : 'Model Parameters'}
+          description={
+            isZh
+              ? '覆盖默认采样与输出行为（Temperature / Top-P / Max Tokens / 自定义参数）'
+              : 'Override default sampling and output behavior'
+          }
         >
-          <span>{showAdvanced ? (isZh ? '收起高级参数' : 'Hide Advanced Parameters') : (isZh ? '展开高级参数 (Temperature / Top-P / Max Tokens / 自定义参数)' : 'Show Advanced Parameters')}</span>
-          {showAdvanced ? <ChevronDown className="size-4 text-gray-400" /> : <ChevronRight className="size-4 text-gray-400" />}
-        </button>
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-normal text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+          >
+            <span>{showAdvanced ? (isZh ? '隐藏' : 'Hide') : isZh ? '显示' : 'Show'}</span>
+            <ChevronRight
+              className={`size-3.5 transition-transform duration-150 ${showAdvanced ? 'rotate-90' : ''}`}
+              strokeWidth={1.75}
+            />
+          </button>
+        </SettingRow>
 
         {showAdvanced && (
           <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">

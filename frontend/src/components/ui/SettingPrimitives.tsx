@@ -12,9 +12,9 @@ export function SettingSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       {(title || description) && (
-        <div className="px-0.5">
+        <div>
           {title && (
             <h3 className="text-[13px] font-medium text-gray-800 dark:text-gray-200">{title}</h3>
           )}
@@ -25,7 +25,7 @@ export function SettingSection({
           )}
         </div>
       )}
-      <div className="overflow-hidden rounded-2xl border border-black/[0.06] bg-white divide-y divide-black/[0.05] dark:border-white/[0.07] dark:bg-[#1c1c1f] dark:divide-white/[0.05]">
+      <div className="overflow-hidden rounded-xl border border-black/[0.06] bg-white divide-y divide-black/[0.05] dark:border-white/[0.07] dark:bg-white/[0.02] dark:divide-white/[0.05]">
         {children}
       </div>
     </div>

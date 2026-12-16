@@ -88,20 +88,39 @@ export interface SharedChatItem {
   created_at: number;
 }
 
+export interface UsageHeatmapEntry {
+  date: string;
+  tokens: number;
+  messages: number;
+  chats: number;
+  models: Record<string, number>;
+}
+
 export interface PersonalUsageOverview {
-  summary: {
-    total_chats: number;
+  totals: {
+    lifetime_tokens: number;
+    peak_daily_tokens: number;
+    longest_chat_seconds: number;
+    current_streak: number;
+    longest_streak: number;
+    models_used: number;
+    messages: number;
     user_messages: number;
     assistant_messages: number;
-    total_tokens: number;
-    avg_tokens_per_chat: number;
-    avg_messages_per_active_day: number;
+    total_chats: number;
     active_days: number;
-    models_used: number;
   };
-  top_models: { model: string; count: number }[];
+  insights: {
+    average_tokens_per_chat: number;
+    average_messages_per_active_day: number;
+    user_message_share: number;
+    assistant_message_share: number;
+  };
+  heatmap: UsageHeatmapEntry[];
+  weekly_heatmap: UsageHeatmapEntry[];
+  cumulative_heatmap: UsageHeatmapEntry[];
+  top_models: { model_id: string; messages: number; total_tokens: number }[];
   top_tools: { name: string; count: number }[];
-  daily_trend: { date: string; messages: number; tokens: number }[];
 }
 
 export interface AuthResponse {
@@ -1546,7 +1565,7 @@ export const api = {
     apiRequest<{ status: string }>('/api/v1/notifications/read-all', { method: 'POST' }),
 
   // Analytics & Admin Settings
-  getPersonalUsage: (days = 30) =>
+  getPersonalUsage: (days = 365) =>
     apiRequest<PersonalUsageOverview>(`/api/v1/analytics/me?days=${days}`),
   getAnalyticsOverview: () => apiRequest<AnalyticsOverview>('/api/v1/analytics/overview'),
   getSystemSettings: () => apiRequest<Record<string, Record<string, unknown>>>('/api/v1/settings/'),

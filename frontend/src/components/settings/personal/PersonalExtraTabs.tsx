@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Pencil,
@@ -8,15 +8,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { toast } from 'sonner';
 import { notifyUpdated } from '@/utils/notify';
 import {
@@ -24,9 +15,9 @@ import {
   type MemoryItem,
   type PersonalUsageOverview,
   type SessionItem,
+  type UsageHeatmapEntry,
 } from '@/api/client';
 import {
-  PillSelect,
   PillSwitch,
   PrimaryPillButton,
   SecondaryPillButton,
@@ -35,6 +26,7 @@ import {
 } from '@/components/ui/SettingPrimitives';
 import { ConfirmDialog } from '@/components/workspace/ConfirmDialog';
 import { useAuthStore } from '@/stores/auth';
+import { useChatStore } from '@/stores/chat';
 import { DEFAULT_SHORTCUTS, useUiStore } from '@/stores/ui';
 
 /* ============================================================================
@@ -321,126 +313,499 @@ export function PersonalShortcutsTab() {
 }
 
 /* ============================================================================
- * 3. Personal Usage Analytics (Recharts + Top Models + Top Tools)
+ * 3. Personal Usage Analytics — Faithful port of iBot Usage.svelte
+ *    (5-col Overview + GitHub-style Contribution Heatmap + Activity Insights)
  * ========================================================================== */
+type HeatmapMode = 'daily' | 'weekly' | 'cumulative';
+
+const USAGE_PALETTES = [
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-green-100 dark:bg-green-900/40',
+    'bg-green-300 dark:bg-green-700/60',
+    'bg-green-500 dark:bg-green-600/80',
+    'bg-green-700 dark:bg-green-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-blue-100 dark:bg-blue-900/40',
+    'bg-blue-300 dark:bg-blue-700/60',
+    'bg-blue-500 dark:bg-blue-600/80',
+    'bg-blue-700 dark:bg-blue-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-purple-100 dark:bg-purple-900/40',
+    'bg-purple-300 dark:bg-purple-700/60',
+    'bg-purple-500 dark:bg-purple-600/80',
+    'bg-purple-700 dark:bg-purple-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-orange-100 dark:bg-orange-900/40',
+    'bg-orange-300 dark:bg-orange-700/60',
+    'bg-orange-500 dark:bg-orange-600/80',
+    'bg-orange-700 dark:bg-orange-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-rose-100 dark:bg-rose-900/40',
+    'bg-rose-300 dark:bg-rose-700/60',
+    'bg-rose-500 dark:bg-rose-600/80',
+    'bg-rose-700 dark:bg-rose-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-yellow-100 dark:bg-yellow-900/40',
+    'bg-yellow-300 dark:bg-yellow-700/60',
+    'bg-yellow-500 dark:bg-yellow-600/80',
+    'bg-yellow-700 dark:bg-yellow-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-cyan-100 dark:bg-cyan-900/40',
+    'bg-cyan-300 dark:bg-cyan-700/60',
+    'bg-cyan-500 dark:bg-cyan-600/80',
+    'bg-cyan-700 dark:bg-cyan-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-red-100 dark:bg-red-900/40',
+    'bg-red-300 dark:bg-red-700/60',
+    'bg-red-500 dark:bg-red-600/80',
+    'bg-red-700 dark:bg-red-500',
+  ],
+  [
+    'bg-gray-100 dark:bg-gray-800',
+    'bg-neutral-200 dark:bg-neutral-800',
+    'bg-neutral-400 dark:bg-neutral-600',
+    'bg-neutral-600 dark:bg-neutral-400',
+    'bg-neutral-800 dark:bg-neutral-200',
+  ],
+];
+
+function formatCompactNumber(num: number): string {
+  if (!Number.isFinite(num)) return '0';
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return num.toLocaleString();
+}
+
+function formatDuration(seconds: number): string {
+  if (!seconds) return '0m';
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+function weekStartIso(dateString: string): string {
+  const date = new Date(`${dateString}T00:00:00`);
+  const daysSinceMonday = (date.getDay() + 6) % 7;
+  date.setDate(date.getDate() - daysSinceMonday);
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
+function topModelIdFor(entry: UsageHeatmapEntry): string | null {
+  const pairs = Object.entries(entry.models || {}).sort((a, b) => b[1] - a[1]);
+  return pairs[0]?.[0] ?? null;
+}
+
+function paletteForModel(modelId: string | null): string[] {
+  if (!modelId) return USAGE_PALETTES[0];
+  const code = modelId.toLowerCase().charCodeAt(0);
+  const idx = Math.max(0, code - 97) % USAGE_PALETTES.length;
+  return USAGE_PALETTES[idx];
+}
+
+function cellIntensity(entry: UsageHeatmapEntry): number {
+  const c = entry.messages;
+  if (c >= 20) return 4;
+  if (c >= 10) return 3;
+  if (c >= 5) return 2;
+  if (c > 0) return 1;
+  return 0;
+}
+
 export function PersonalUsageTab() {
   const { locale } = useUiStore();
+  const models = useChatStore((s) => s.models);
   const isZh = locale === 'zh-CN';
-  const [days, setDays] = useState(30);
-  const [data, setData] = useState<PersonalUsageOverview | null>(null);
+
+  const [usage, setUsage] = useState<PersonalUsageOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('daily');
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [hoveredTip, setHoveredTip] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    api.getPersonalUsage(days).then(setData).catch(() => {});
-  }, [days]);
+    setLoading(true);
+    api
+      .getPersonalUsage(365)
+      .then((res) => setUsage(res))
+      .catch(() => setUsage(null))
+      .finally(() => setLoading(false));
+  }, []);
 
-  const s = data?.summary;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setContainerWidth(el.clientWidth);
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContainerWidth(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading]);
+
+  const modelNames = useMemo(
+    () => new Map(models.map((m) => [m.id, m.name || m.id])),
+    [models]
+  );
+  const getModelName = (id: string | null) => (id ? (modelNames.get(id) ?? id) : '-');
+
+  const HEATMAP_MIN_CELL_PX = 8;
+  const HEATMAP_MAX_CELL_PX = 10;
+  const HEATMAP_GAP_PX = 4;
+  const MIN_HEATMAP_COLUMNS = 26;
+  const DEFAULT_HEATMAP_COLUMNS = 26;
+  const MIN_MONTH_LABEL_GAP = 6;
+
+  const { heatmapCells, heatmapColumns, heatmapGridWidth, monthLabels } = useMemo(() => {
+    const daily = usage?.heatmap ?? [];
+    const weeklyMap = new Map((usage?.weekly_heatmap ?? []).map((e) => [e.date, e]));
+    const cumMap = new Map((usage?.cumulative_heatmap ?? []).map((e) => [e.date, e]));
+
+    const displayData: UsageHeatmapEntry[] =
+      heatmapMode === 'daily'
+        ? daily
+        : daily.map((day) => {
+            const agg =
+              heatmapMode === 'weekly' ? weeklyMap.get(weekStartIso(day.date)) : cumMap.get(day.date);
+            return agg ? { ...agg, date: day.date } : day;
+          });
+
+    const totalCols = Math.max(Math.ceil(displayData.length / 7), 1);
+    const maxCols = containerWidth
+      ? Math.max(
+          Math.min(totalCols, MIN_HEATMAP_COLUMNS),
+          Math.floor((containerWidth + HEATMAP_GAP_PX) / (HEATMAP_MIN_CELL_PX + HEATMAP_GAP_PX))
+        )
+      : Math.min(totalCols, DEFAULT_HEATMAP_COLUMNS);
+    const visibleCols = Math.min(totalCols, maxCols);
+
+    const sliced = displayData.slice(-Math.max(7, visibleCols * 7));
+    const blanks = Array.from({ length: (7 - (sliced.length % 7)) % 7 }, () => null);
+    const cells: (UsageHeatmapEntry | null)[] = [...sliced, ...blanks];
+    const cols = Math.max(Math.ceil(cells.length / 7), 1);
+    const gridW = `${cols * HEATMAP_MAX_CELL_PX + (cols - 1) * HEATMAP_GAP_PX}px`;
+
+    const labels: { label: string; column: number; span: number }[] = [];
+    let currentMonth = '';
+    let lastLabelCol = -MIN_MONTH_LABEL_GAP;
+    cells.forEach((entry, idx) => {
+      if (!entry) return;
+      const month = entry.date.slice(0, 7);
+      if (month === currentMonth) return;
+      const col = Math.floor(idx / 7) + 1;
+      if (col - lastLabelCol < MIN_MONTH_LABEL_GAP) {
+        currentMonth = month;
+        return;
+      }
+      labels.push({
+        label: new Date(`${entry.date}T00:00:00`).toLocaleString(locale, { month: 'short' }),
+        column: col,
+        span: Math.min(MIN_MONTH_LABEL_GAP, cols - col + 1),
+      });
+      lastLabelCol = col;
+      currentMonth = month;
+    });
+
+    return {
+      heatmapCells: cells,
+      heatmapColumns: cols,
+      heatmapGridWidth: gridW,
+      monthLabels: labels,
+    };
+  }, [usage, heatmapMode, containerWidth, locale]);
+
+  const tooltipFor = (entry: UsageHeatmapEntry) => {
+    const label =
+      heatmapMode === 'weekly'
+        ? `${isZh ? '当周起于' : 'Week of'} ${weekStartIso(entry.date)}`
+        : heatmapMode === 'cumulative'
+          ? `${isZh ? '截至' : 'Through'} ${entry.date}`
+          : entry.date;
+    const topId = topModelIdFor(entry);
+    const modelEntries = Object.entries(entry.models || {}).sort((a, b) => b[1] - a[1]);
+    const modelSummary =
+      modelEntries.length > 0
+        ? modelEntries
+            .slice(0, 3)
+            .map(([id, count]) => `${getModelName(id)} ${count}`)
+            .join(', ')
+        : isZh
+          ? '无模型记录'
+          : 'No model data';
+    return `${label}: ${formatCompactNumber(entry.tokens)} tokens, ${entry.messages.toLocaleString()} ${isZh ? '条消息' : 'messages'}, ${entry.chats.toLocaleString()} ${isZh ? '个对话' : 'chats'}${topId ? ` (${getModelName(topId)})` : ''} · ${modelSummary}`;
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 py-2">
+        <div className="h-20 animate-pulse rounded-xl bg-black/[0.04] dark:bg-white/[0.05]" />
+        <div className="h-28 animate-pulse rounded-xl bg-black/[0.04] dark:bg-white/[0.05]" />
+        <div className="h-44 animate-pulse rounded-xl bg-black/[0.04] dark:bg-white/[0.05]" />
+      </div>
+    );
+  }
+
+  if (!usage) {
+    return (
+      <div className="py-12 text-center text-xs text-gray-500">
+        {isZh ? '加载用量数据失败' : 'Failed to load usage'}
+      </div>
+    );
+  }
+
+  const hasUsage = usage.totals.messages > 0 || usage.totals.lifetime_tokens > 0;
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-gray-500">
-          {isZh ? '个人使用统计仅对您本人可见' : 'Your personal activity overview'}
-        </span>
-        <PillSelect
-          value={String(days)}
-          onChange={(v) => setDays(Number(v))}
-          options={[
-            { value: '7', label: isZh ? '近 7 天' : 'Last 7 days' },
-            { value: '30', label: isZh ? '近 30 天' : 'Last 30 days' },
-            { value: '90', label: isZh ? '近 90 天' : 'Last 90 days' },
-          ]}
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { label: isZh ? '总对话数' : 'Total Chats', value: s?.total_chats ?? 0 },
-          {
-            label: isZh ? '消息总数' : 'Messages',
-            value: (s?.user_messages ?? 0) + (s?.assistant_messages ?? 0),
-          },
-          {
-            label: isZh ? '消耗 Token' : 'Total Tokens',
-            value: (s?.total_tokens ?? 0).toLocaleString(),
-          },
-          {
-            label: isZh ? '活跃天数' : 'Active Days',
-            value: s?.active_days ?? 0,
-          },
-        ].map((card) => (
-          <div
-            key={card.label}
-            className="rounded-2xl border border-black/[0.06] bg-gray-50/70 px-4 py-3 dark:border-white/[0.07] dark:bg-white/[0.03]"
-          >
-            <div className="text-[11px] text-gray-500">{card.label}</div>
-            <div className="mt-1 text-lg font-medium text-gray-900 dark:text-white">
-              {card.value}
+    <div className="space-y-6">
+      {/* 1. Overview — 5-column horizontal KPI row inside a single SettingSection card */}
+      <SettingSection title={isZh ? '概述' : 'Overview'}>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3.5 md:grid-cols-5">
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-white">
+              {formatCompactNumber(usage.totals.lifetime_tokens)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
+              {isZh ? '终生 token' : 'Lifetime tokens'}
             </div>
           </div>
-        ))}
-      </div>
-
-      <SettingSection title={isZh ? '近 14 天活跃趋势' : '14-Day Activity'}>
-        <div className="h-44 p-4">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data?.daily_trend || []}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(128,128,128,0.12)" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-              <Tooltip />
-              <Area
-                type="monotone"
-                dataKey="messages"
-                stroke="#0e385f"
-                fill="#0e385f"
-                fillOpacity={0.14}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-white">
+              {formatCompactNumber(usage.totals.peak_daily_tokens)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
+              {isZh ? '峰值 token' : 'Peak tokens'}
+            </div>
+          </div>
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-white">
+              {formatDuration(usage.totals.longest_chat_seconds)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
+              {isZh ? '最长活跃对话' : 'Longest active chat'}
+            </div>
+          </div>
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-white">
+              {usage.totals.current_streak.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
+              {isZh ? '当前连续天数' : 'Current streak'}
+            </div>
+          </div>
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-white">
+              {usage.totals.longest_streak.toLocaleString()}
+            </div>
+            <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
+              {isZh ? '最长连续天数' : 'Longest streak'}
+            </div>
+          </div>
         </div>
       </SettingSection>
 
-      <SettingSection title={isZh ? '活动洞察' : 'Activity Insights'}>
-        <SettingRow label={isZh ? '平均每对话 Token 数' : 'Average tokens per chat'}>
-          <span className="text-xs font-medium">{(s?.avg_tokens_per_chat ?? 0).toLocaleString()}</span>
-        </SettingRow>
-        <SettingRow label={isZh ? '活跃日均消息数' : 'Average messages per active day'}>
-          <span className="text-xs font-medium">{s?.avg_messages_per_active_day ?? 0}</span>
-        </SettingRow>
-        <SettingRow label={isZh ? '用户消息 / 助手回复' : 'User / Assistant messages'}>
-          <span className="text-xs font-medium">
-            {s?.user_messages ?? 0} / {s?.assistant_messages ?? 0}
-          </span>
-        </SettingRow>
-      </SettingSection>
-
-      <SettingSection title={isZh ? '最常用模型' : 'Top Models'}>
-        {(data?.top_models || []).length === 0 ? (
-          <div className="px-4 py-5 text-center text-xs text-gray-400">
-            {isZh ? '暂无模型调用记录' : 'No model activity yet'}
+      {/* 2. Token Activity — GitHub-style Contribution Heatmap matching old iBot Usage.svelte */}
+      <section className="w-full">
+        <div className="mb-2 flex min-w-0 items-center justify-between gap-3">
+          <h3 className="min-w-0 shrink truncate text-xs text-gray-400 dark:text-gray-500">
+            {isZh ? 'Token 活动' : 'Token activity'}
+          </h3>
+          <div className="flex min-w-0 shrink items-center gap-3 whitespace-nowrap">
+            {(
+              [
+                { value: 'daily', labelZh: '每日', labelEn: 'Daily' },
+                { value: 'weekly', labelZh: '每周', labelEn: 'Weekly' },
+                { value: 'cumulative', labelZh: '累计', labelEn: 'Cumulative' },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.value}
+                type="button"
+                onClick={() => setHeatmapMode(mode.value)}
+                className={`text-xs transition-colors ${
+                  heatmapMode === mode.value
+                    ? 'text-gray-900 dark:text-white'
+                    : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                }`}
+              >
+                {isZh ? mode.labelZh : mode.labelEn}
+              </button>
+            ))}
           </div>
-        ) : (
-          (data?.top_models || []).map((m) => (
-            <SettingRow key={m.model} label={m.model}>
-              <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-xs dark:bg-white/[0.08]">
-                {m.count} {isZh ? '次' : 'msgs'}
-              </span>
-            </SettingRow>
-          ))
-        )}
-      </SettingSection>
+        </div>
 
-      {(data?.top_tools || []).length > 0 && (
-        <SettingSection title={isZh ? '最常用工具' : 'Most Used Tools'}>
-          {(data?.top_tools || []).map((t) => (
-            <SettingRow key={t.name} label={t.name}>
-              <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-xs dark:bg-white/[0.08]">
-                {t.count}
+        <div className="pb-1">
+          <div ref={containerRef} className="w-full min-w-0 overflow-hidden">
+            <div
+              className="mx-auto grid grid-flow-col"
+              style={{
+                width: `min(100%, ${heatmapGridWidth})`,
+                gap: `${HEATMAP_GAP_PX}px`,
+                aspectRatio: `${heatmapColumns} / 7`,
+                gridTemplateColumns: `repeat(${heatmapColumns}, minmax(0, 1fr))`,
+                gridTemplateRows: 'repeat(7, minmax(0, 1fr))',
+              }}
+              onMouseLeave={() => setHoveredTip(null)}
+            >
+              {heatmapCells.map((entry, idx) =>
+                entry ? (
+                  <div
+                    key={`${entry.date}-${idx}`}
+                    title={tooltipFor(entry)}
+                    onMouseEnter={() => setHoveredTip(tooltipFor(entry))}
+                    className={`h-full w-full rounded-[2px] transition-opacity hover:opacity-80 ${
+                      paletteForModel(topModelIdFor(entry))[cellIntensity(entry)]
+                    }`}
+                    role="img"
+                    aria-label={tooltipFor(entry)}
+                  />
+                ) : (
+                  <div key={`blank-${idx}`} className="h-full w-full" />
+                )
+              )}
+            </div>
+
+            <div
+              className="mx-auto mt-2 grid text-[11px] leading-none text-gray-400 dark:text-gray-500"
+              style={{
+                width: `min(100%, ${heatmapGridWidth})`,
+                columnGap: `${HEATMAP_GAP_PX}px`,
+                gridTemplateColumns: `repeat(${heatmapColumns}, minmax(0, 1fr))`,
+              }}
+            >
+              {monthLabels.map((m) => (
+                <div
+                  key={`${m.label}-${m.column}`}
+                  className="truncate"
+                  style={{ gridColumn: `${m.column} / span ${m.span}` }}
+                >
+                  {m.label}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {hoveredTip && (
+            <div className="mt-2 truncate text-[11px] text-gray-500 dark:text-gray-400">
+              {hoveredTip}
+            </div>
+          )}
+
+          {usage.top_models.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-400 dark:text-gray-500">
+              {usage.top_models.slice(0, 6).map((model) => (
+                <div key={model.model_id} className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className={`size-2 shrink-0 rounded-[2px] ${paletteForModel(model.model_id)[3]}`}
+                  />
+                  <span className="max-w-28 truncate">{getModelName(model.model_id)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Activity Insights / Top Models / Most Used Tools */}
+      {!hasUsage ? (
+        <SettingSection title={isZh ? '活动' : 'Activity'}>
+          <div className="px-4 py-3.5 text-xs text-gray-500 dark:text-gray-400">
+            {isZh ? '暂无使用数据' : 'No usage data found'}
+          </div>
+        </SettingSection>
+      ) : (
+        <>
+          <SettingSection title={isZh ? '活动分析' : 'Activity Insights'}>
+            <SettingRow label={isZh ? '模型' : 'Models'}>
+              <span className="text-xs text-gray-900 dark:text-white">
+                {usage.totals.models_used.toLocaleString()}
               </span>
             </SettingRow>
-          ))}
-        </SettingSection>
+            <SettingRow label={isZh ? '每次对话的平均 Token 数' : 'Average tokens per chat'}>
+              <span className="text-xs text-gray-900 dark:text-white">
+                {formatCompactNumber(usage.insights.average_tokens_per_chat)}
+              </span>
+            </SettingRow>
+            <SettingRow label={isZh ? '每个活跃日的平均消息数' : 'Average messages per active day'}>
+              <span className="text-xs text-gray-900 dark:text-white">
+                {usage.insights.average_messages_per_active_day.toLocaleString()}
+              </span>
+            </SettingRow>
+            <SettingRow label={isZh ? '用户消息' : 'User messages'}>
+              <span className="text-xs text-gray-900 dark:text-white">
+                {usage.totals.user_messages.toLocaleString()} · {usage.insights.user_message_share}%
+              </span>
+            </SettingRow>
+            <SettingRow label={isZh ? '助手消息' : 'Assistant messages'}>
+              <span className="text-xs text-gray-900 dark:text-white">
+                {usage.totals.assistant_messages.toLocaleString()} ·{' '}
+                {usage.insights.assistant_message_share}%
+              </span>
+            </SettingRow>
+            <SettingRow label={isZh ? '总对话数' : 'Total chats'}>
+              <span className="text-xs text-gray-900 dark:text-white">
+                {usage.totals.total_chats.toLocaleString()}
+              </span>
+            </SettingRow>
+          </SettingSection>
+
+          <SettingSection title={isZh ? '热门模型' : 'Top Models'}>
+            {usage.top_models.length === 0 ? (
+              <div className="px-4 py-3.5 text-xs text-gray-500 dark:text-gray-400">
+                {isZh ? '暂无模型使用记录' : 'No model usage found'}
+              </div>
+            ) : (
+              usage.top_models.map((model) => (
+                <SettingRow key={model.model_id} label={getModelName(model.model_id)}>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {model.messages.toLocaleString()} {isZh ? '条消息' : 'messages'} ·{' '}
+                    {formatCompactNumber(model.total_tokens)}
+                  </span>
+                </SettingRow>
+              ))
+            )}
+          </SettingSection>
+
+          {usage.top_tools.length > 0 && (
+            <SettingSection title={isZh ? '最常用工具' : 'Most Used Tools'}>
+              {usage.top_tools.map((tool) => (
+                <SettingRow key={tool.name} label={tool.name}>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {tool.count.toLocaleString()} {isZh ? '次运行' : 'runs'}
+                  </span>
+                </SettingRow>
+              ))}
+            </SettingSection>
+          )}
+        </>
       )}
+
+      <div className="text-right text-[11px] text-gray-400 dark:text-gray-500">
+        {isZh
+          ? 'Token 数为估算值，可能与实际接口用量不一致'
+          : 'Token counts are estimates and may not reflect actual API usage'}
+      </div>
     </div>
   );
 }
