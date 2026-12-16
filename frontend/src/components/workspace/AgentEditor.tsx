@@ -31,7 +31,6 @@ import {
 } from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LanguageModeSelect, WORKSPACE_LOCALES } from './LanguageModeSelect';
 import { DiffViewerModal, VersionHistoryBar } from './VersionHistoryBar';
 
 interface AgentEditorProps {
@@ -94,10 +93,6 @@ export function AgentEditor({
   const initParams = (initialModel?.params || {}) as Record<string, unknown>;
 
   const [modalTab, setModalTab] = useState<'general' | 'advanced'>('general');
-  const [editingLocale, setEditingLocale] = useState('');
-  const [i18nMap, setI18nMap] = useState<Record<string, Record<string, unknown>>>(
-    ((initParams.i18n as Record<string, Record<string, unknown>>) || {})
-  );
 
   const [name, setName] = useState(initialModel?.name || '');
   const [id, setId] = useState(initialModel?.id || '');
@@ -246,7 +241,6 @@ export function AgentEditor({
       tags,
       suggestion_prompts: suggestions,
       background_image_url: backgroundImageUrl || null,
-      i18n: i18nMap,
       filter_ids: filterIds,
       action_ids: actionIds,
       builtin_tools: builtinTools,
@@ -328,7 +322,6 @@ export function AgentEditor({
         freqPenalty,
         presPenalty,
         functionCalling,
-        i18nMap,
       }),
     [
       name,
@@ -358,7 +351,6 @@ export function AgentEditor({
       freqPenalty,
       presPenalty,
       functionCalling,
-      i18nMap,
     ]
   );
 
@@ -392,27 +384,6 @@ export function AgentEditor({
         .replace(/^-+|-+$/g, '');
       setId(slug);
     }
-  };
-
-  const getLocalized = (field: 'name' | 'description'): string => {
-    if (!editingLocale) return field === 'name' ? name : description;
-    return String(i18nMap[editingLocale]?.[field] || '');
-  };
-
-  const setLocalized = (field: 'name' | 'description', val: string) => {
-    if (!editingLocale) {
-      if (field === 'name') handleNameChange(val);
-      else setDescription(val);
-      return;
-    }
-    setI18nMap((prev) => {
-      const next = { ...prev, [editingLocale]: { ...(prev[editingLocale] || {}), [field]: val } };
-      if (!val.trim()) {
-        delete next[editingLocale][field];
-        if (Object.keys(next[editingLocale]).length === 0) delete next[editingLocale];
-      }
-      return next;
-    });
   };
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -493,7 +464,6 @@ export function AgentEditor({
     if (readOnly) return;
     const payload = buildPayload();
     if (!payload.name || !payload.id) {
-      setEditingLocale('');
       toast.error(isZh ? '请填写智能体名称与 ID' : 'Agent name and ID are required');
       return;
     }
@@ -505,10 +475,6 @@ export function AgentEditor({
       setSaving(false);
     }
   };
-
-  const localeLabel =
-    WORKSPACE_LOCALES.find((l) => l.code === editingLocale)?.[isZh ? 'labelZh' : 'labelEn'] ||
-    editingLocale;
 
   const content = (
     <form
@@ -616,14 +582,6 @@ export function AgentEditor({
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          {!readOnly && (
-            <LanguageModeSelect
-              value={editingLocale}
-              onChange={setEditingLocale}
-              translatedLocales={Object.keys(i18nMap)}
-              isZh={isZh}
-            />
-          )}
           {!readOnly && canShare && (
             <AccessButton
               accessGrants={accessGrants}
@@ -710,17 +668,11 @@ export function AgentEditor({
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-2">
                   <input
-                    required={!editingLocale}
+                    required
                     disabled={readOnly}
-                    value={getLocalized('name')}
-                    onChange={(e) => setLocalized('name', e.target.value)}
-                    placeholder={
-                      editingLocale
-                        ? `${name || (isZh ? '智能体名称' : 'Agent Name')} (${localeLabel})`
-                        : isZh
-                          ? '智能体名称'
-                          : 'Agent Name'
-                    }
+                    value={name}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    placeholder={isZh ? '智能体名称' : 'Agent Name'}
                     className="min-w-0 flex-1 bg-transparent text-[18px] font-normal tracking-tight text-gray-900 outline-none placeholder:text-gray-300 dark:text-white dark:placeholder:text-gray-600"
                   />
                   {!readOnly && !backgroundImageUrl && (
@@ -734,27 +686,6 @@ export function AgentEditor({
                     </button>
                   )}
                 </div>
-
-                {editingLocale && (
-                  <div className="flex items-center gap-2 text-[11px] text-gray-400">
-                    <button
-                      type="button"
-                      onClick={() => setLocalized('name', name)}
-                      className="hover:text-gray-700"
-                    >
-                      {isZh ? '复制默认名称' : 'Copy default'}
-                    </button>
-                    {getLocalized('name') && (
-                      <button
-                        type="button"
-                        onClick={() => setLocalized('name', '')}
-                        className="hover:text-gray-700"
-                      >
-                        {isZh ? '使用默认' : 'Use default'}
-                      </button>
-                    )}
-                  </div>
-                )}
 
                 <input
                   required
@@ -810,31 +741,14 @@ export function AgentEditor({
               )}
 
               <div className="pt-0.5">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label className="text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {editingLocale
-                      ? isZh
-                        ? `描述 (${localeLabel})`
-                        : `Description (${localeLabel})`
-                      : isZh
-                        ? '描述'
-                        : 'Description'}
-                  </label>
-                  {editingLocale && (
-                    <button
-                      type="button"
-                      onClick={() => setLocalized('description', description)}
-                      className="text-[11px] text-gray-400 hover:text-gray-700"
-                    >
-                      {isZh ? '复制默认描述' : 'Copy default'}
-                    </button>
-                  )}
-                </div>
+                <label className="mb-1.5 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                  {isZh ? '描述' : 'Description'}
+                </label>
                 <textarea
                   rows={2}
                   disabled={readOnly}
-                  value={getLocalized('description')}
-                  onChange={(e) => setLocalized('description', e.target.value)}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                   placeholder={isZh ? '简短描述该智能体的用途与能力' : 'Briefly describe what this agent does'}
                   className="w-full rounded-xl bg-black/[0.03] px-3.5 py-2.5 text-xs leading-5 text-gray-800 outline-none transition focus:bg-black/[0.05] dark:bg-white/[0.04] dark:text-gray-100 dark:focus:bg-white/[0.07]"
                 />

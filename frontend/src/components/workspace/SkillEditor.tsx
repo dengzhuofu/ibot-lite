@@ -21,7 +21,6 @@ import {
 import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LanguageModeSelect } from './LanguageModeSelect';
 import { DiffViewerModal, VersionHistoryBar } from './VersionHistoryBar';
 
 interface SkillEditorProps {
@@ -76,10 +75,6 @@ export function SkillEditor({
   const [attachments, setAttachments] = useState<SkillAttachment[]>(
     () => (initialSkill?.attachments || []).map((a) => ({ ...a }))
   );
-  const [i18nMap, setI18nMap] = useState<Record<string, Record<string, string>>>(
-    ((initMeta.i18n as Record<string, Record<string, string>>) || {})
-  );
-  const [editingLocale, setEditingLocale] = useState('');
 
   const [activePath, setActivePath] = useState<string>('SKILL.md');
   const [creatingFile, setCreatingFile] = useState(false);
@@ -115,8 +110,8 @@ export function SkillEditor({
 
   const initialFingerprint = useRef('');
   const currentFingerprint = useMemo(
-    () => JSON.stringify({ name, command, description, content, attachments, i18nMap }),
-    [name, command, description, content, attachments, i18nMap]
+    () => JSON.stringify({ name, command, description, content, attachments }),
+    [name, command, description, content, attachments]
   );
   useEffect(() => {
     if (!initialFingerprint.current) initialFingerprint.current = currentFingerprint;
@@ -139,27 +134,6 @@ export function SkillEditor({
           .replace(/^-+|-+$/g, '')
       );
     }
-  };
-
-  const getLocalized = (field: 'name' | 'description') => {
-    if (!editingLocale) return field === 'name' ? name : description;
-    return i18nMap[editingLocale]?.[field] || '';
-  };
-
-  const setLocalized = (field: 'name' | 'description', val: string) => {
-    if (!editingLocale) {
-      if (field === 'name') handleNameChange(val);
-      else setDescription(val);
-      return;
-    }
-    setI18nMap((prev) => {
-      const next = { ...prev, [editingLocale]: { ...(prev[editingLocale] || {}), [field]: val } };
-      if (!val.trim()) {
-        delete next[editingLocale][field];
-        if (Object.keys(next[editingLocale]).length === 0) delete next[editingLocale];
-      }
-      return next;
-    });
   };
 
   const activeContent =
@@ -247,7 +221,6 @@ export function SkillEditor({
       ''
     );
     if (!finalName || !finalCmd) {
-      setEditingLocale('');
       toast.error(isZh ? '请填写技能名称与 ID' : 'Skill name and ID are required');
       return;
     }
@@ -259,7 +232,7 @@ export function SkillEditor({
         description,
         content,
         attachments,
-        meta: { ...initMeta, i18n: i18nMap },
+        meta: initMeta,
         access_grants: accessGrants,
         commit_message: commitMessage.trim() || undefined,
       });
@@ -340,14 +313,6 @@ export function SkillEditor({
               ))}
             </div>
           )}
-          {!readOnly && (
-            <LanguageModeSelect
-              value={editingLocale}
-              onChange={setEditingLocale}
-              translatedLocales={Object.keys(i18nMap)}
-              isZh={isZh}
-            />
-          )}
           {!readOnly && canShare && (
             <AccessButton
               accessGrants={accessGrants}
@@ -362,18 +327,12 @@ export function SkillEditor({
       <div className="shrink-0 space-y-1 border-b border-black/[0.05] px-5 py-3 dark:border-white/[0.06]">
         <div className="flex items-center justify-between gap-4">
           <input
-            required={!editingLocale}
+            required
             disabled={readOnly}
-            value={getLocalized('name')}
-            onChange={(e) => setLocalized('name', e.target.value)}
-            placeholder={
-              editingLocale
-                ? `${name || (isZh ? '技能名称' : 'Skill Name')} (${editingLocale})`
-                : isZh
-                  ? '技能名称'
-                  : 'Skill Name'
-            }
-            className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-gray-900 outline-none placeholder:font-normal placeholder:text-gray-300 dark:text-white"
+            value={name}
+            onChange={(e) => handleNameChange(e.target.value)}
+            placeholder={isZh ? '技能名称' : 'Skill Name'}
+            className="min-w-0 flex-1 bg-transparent text-lg font-normal text-gray-900 outline-none placeholder:text-gray-300 dark:text-white"
           />
           <input
             required
@@ -389,8 +348,8 @@ export function SkillEditor({
         </div>
         <input
           disabled={readOnly}
-          value={getLocalized('description')}
-          onChange={(e) => setLocalized('description', e.target.value)}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
           placeholder={isZh ? '技能描述（何时以及如何触发该技能）' : 'Skill description'}
           className="w-full bg-transparent text-xs text-gray-500 outline-none placeholder:text-gray-300"
         />

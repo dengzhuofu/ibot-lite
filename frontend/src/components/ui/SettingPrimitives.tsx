@@ -205,7 +205,7 @@ export function PillSelect({
               transform: pos.flipUp ? 'translateY(-100%)' : undefined,
               zIndex: 10050,
             }}
-            className="max-h-64 overflow-y-auto rounded-2xl border border-black/[0.06] bg-white p-1.5 shadow-[0_16px_40px_-8px_rgba(14,56,95,0.18)] dark:border-white/[0.08] dark:bg-[#232327]"
+            className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-2xl border border-black/[0.06] bg-white p-1.5 shadow-[0_16px_40px_-8px_rgba(14,56,95,0.18)] dark:border-white/[0.08] dark:bg-[#232327]"
           >
             {options.map((opt) => {
               const isSelected = opt.value === value;

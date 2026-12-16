@@ -16,7 +16,6 @@ import {
 import { PillSelect, PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
-import { LanguageModeSelect } from './LanguageModeSelect';
 import { ValvesModal } from './ValvesModal';
 import { DiffViewerModal, VersionHistoryBar } from './VersionHistoryBar';
 
@@ -72,10 +71,6 @@ export function ToolEditor({
   const [name, setName] = useState(initialTool?.name || '');
   const [description, setDescription] = useState(initialTool?.description || '');
   const [code, setCode] = useState(initialTool?.code || DEFAULT_TOOL_CODE);
-  const [i18nMap, setI18nMap] = useState<Record<string, Record<string, string>>>(
-    ((initMeta.i18n as Record<string, Record<string, string>>) || {})
-  );
-  const [editingLocale, setEditingLocale] = useState('');
   const [accessGrants, setAccessGrants] = useState<AccessGrant[]>(
     initialTool?.access_grants || []
   );
@@ -111,8 +106,8 @@ export function ToolEditor({
 
   const initialFingerprint = useRef('');
   const currentFingerprint = useMemo(
-    () => JSON.stringify({ name, description, code, i18nMap }),
-    [name, description, code, i18nMap]
+    () => JSON.stringify({ name, description, code }),
+    [name, description, code]
   );
   useEffect(() => {
     if (!initialFingerprint.current) initialFingerprint.current = currentFingerprint;
@@ -122,27 +117,6 @@ export function ToolEditor({
   const requestClose = () => {
     if (isDirty && !readOnly) setDiscardOpen(true);
     else onCancel();
-  };
-
-  const getLocalized = (field: 'name' | 'description') => {
-    if (!editingLocale) return field === 'name' ? name : description;
-    return i18nMap[editingLocale]?.[field] || '';
-  };
-
-  const setLocalized = (field: 'name' | 'description', val: string) => {
-    if (!editingLocale) {
-      if (field === 'name') setName(val);
-      else setDescription(val);
-      return;
-    }
-    setI18nMap((prev) => {
-      const next = { ...prev, [editingLocale]: { ...(prev[editingLocale] || {}), [field]: val } };
-      if (!val.trim()) {
-        delete next[editingLocale][field];
-        if (Object.keys(next[editingLocale]).length === 0) delete next[editingLocale];
-      }
-      return next;
-    });
   };
 
   const handleRunTest = async () => {
@@ -166,7 +140,6 @@ export function ToolEditor({
     e.preventDefault();
     if (readOnly) return;
     if (!name.trim()) {
-      setEditingLocale('');
       toast.error(isZh ? '请填写工具名称' : 'Tool name is required');
       return;
     }
@@ -176,7 +149,7 @@ export function ToolEditor({
         name: name.trim(),
         description,
         code,
-        meta: { ...initMeta, i18n: i18nMap },
+        meta: initMeta,
         access_grants: accessGrants,
         commit_message: commitMessage.trim() || undefined,
       });
@@ -278,14 +251,6 @@ export function ToolEditor({
               <span>{isZh ? '对比修订' : 'Diff'}</span>
             </button>
           )}
-          {!readOnly && (
-            <LanguageModeSelect
-              value={editingLocale}
-              onChange={setEditingLocale}
-              translatedLocales={Object.keys(i18nMap)}
-              isZh={isZh}
-            />
-          )}
           {!readOnly && canShare && (
             <AccessButton
               accessGrants={accessGrants}
@@ -308,23 +273,17 @@ export function ToolEditor({
       {/* Name + Description */}
       <div className="shrink-0 space-y-1 border-b border-black/[0.05] px-5 py-3 dark:border-white/[0.06]">
         <input
-          required={!editingLocale}
+          required
           disabled={readOnly}
-          value={getLocalized('name')}
-          onChange={(e) => setLocalized('name', e.target.value)}
-          placeholder={
-            editingLocale
-              ? `${name || (isZh ? '工具名称' : 'Tool Name')} (${editingLocale})`
-              : isZh
-                ? '工具名称（例如：ERP 订单查询）'
-                : 'Tool Name'
-          }
-          className="w-full bg-transparent text-base font-semibold text-gray-900 outline-none placeholder:font-normal placeholder:text-gray-300 dark:text-white"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={isZh ? '工具名称（例如：ERP 订单查询）' : 'Tool Name'}
+          className="w-full bg-transparent text-base font-normal text-gray-900 outline-none placeholder:text-gray-300 dark:text-white"
         />
         <input
           disabled={readOnly}
-          value={getLocalized('description')}
-          onChange={(e) => setLocalized('description', e.target.value)}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
           placeholder={isZh ? '工具用途描述' : 'Tool description'}
           className="w-full bg-transparent text-xs text-gray-500 outline-none placeholder:text-gray-300"
         />
