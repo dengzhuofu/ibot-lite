@@ -76,9 +76,9 @@ export function App() {
   return (
     <BrowserRouter>
       <Toaster
-        position="bottom-right"
+        position="top-right"
         theme={sonnerTheme}
-        offset={{ bottom: 20, right: 20 }}
+        offset={{ top: 14, right: 16 }}
         gap={8}
         visibleToasts={3}
         icons={{

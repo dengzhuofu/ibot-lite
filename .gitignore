@@ -3,36 +3,67 @@
 .env.*
 !.env.example
 **/.env
-**/.env.local
+**/.env.*
 !**/.env.example
+*.local
+*.pem
+*.key
 
-# Runtime data, uploads, logs & vector stores
+# Runtime data, uploads, logs, PIDs & vector stores
 data/
+backend/data/
+uploads/
+chroma/
+chroma_db/
 logs/
 *.log
+*.pid
 *.sqlite
 *.sqlite3
+*.sqlite3-journal
 *.db
+*.db-shm
+*.db-wal
 
 # Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+.eggs/
+build/
+dist/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
 venv/
 .venv/
 
-# Node & Frontend build artifacts
+# Node & Frontend build / test artifacts
 node_modules/
 frontend/dist/
 frontend/.vite/
+.vite/
+.cache/
+.eslintcache
+coverage/
+playwright-report/
+test-results/
 *.tsbuildinfo
+
+# Temporary & backup files
+*.tmp
+*.bak
+*.orig
+*.swp
+*.swo
+*~
 
 # OS & IDE
 .DS_Store
 Thumbs.db
+desktop.ini
 .vscode/
 .idea/

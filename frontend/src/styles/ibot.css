@@ -126,7 +126,7 @@ html.dark body {
 [data-sonner-toaster] [data-sonner-toast].ibot-toast {
   width: fit-content !important;
   min-width: 0 !important;
-  max-width: min(420px, calc(100vw - 32px)) !important;
+  max-width: min(440px, calc(100vw - 32px)) !important;
   margin-left: auto !important;
   margin-right: 0 !important;
   left: auto !important;
@@ -134,10 +134,10 @@ html.dark body {
   font-family: var(--font-sans) !important;
   font-size: 13px !important;
   font-weight: 400 !important;
-  line-height: 1.35 !important;
+  line-height: 1.45 !important;
   letter-spacing: -0.005em !important;
-  border-radius: 9999px !important;
-  padding: 7px 15px 7px 9px !important;
+  border-radius: 18px !important;
+  padding: 8px 15px 8px 10px !important;
   min-height: 36px !important;
   gap: 8px !important;
   align-items: center !important;
@@ -154,15 +154,21 @@ html.dark body {
 }
 
 [data-sonner-toaster] [data-sonner-toast].ibot-toast [data-content] {
-  gap: 1px !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast].ibot-toast [data-title],
+[data-sonner-toaster] [data-sonner-toast].ibot-toast [data-description] {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: unset !important;
+  word-break: break-word !important;
+  overflow-wrap: anywhere !important;
 }
 
 [data-sonner-toaster] [data-sonner-toast].ibot-toast [data-title] {
   font-weight: 450 !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: min(350px, calc(100vw - 96px));
 }
 
 /* Circular tinted icon badge matching iBot desktop pill aesthetic */
