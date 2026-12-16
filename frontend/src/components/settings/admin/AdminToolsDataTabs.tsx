@@ -41,8 +41,8 @@ function downloadJson(filename: string, data: unknown) {
 /* ============================================================================
  * 1. Admin -> Documents & RAG (Vector DBs, Extraction, Embedding, Rerank, Limits)
  * ========================================================================== */
-export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [resetOpen, setResetOpen] = useState(false);
   const [testingBackend, setTestingBackend] = useState<string | null>(null);
@@ -106,13 +106,12 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
     <div className="space-y-5">
       <SettingSection
         title={isZh ? '向量数据库后端' : 'Vector Database Backends'}
-        description={isZh ? '保留 4 大企业向量库：PostgreSQL pgvector、ChromaDB、Milvus、Qdrant（可实时测试连通性）' : 'Retained backends: PostgreSQL pgvector, ChromaDB, Milvus, Qdrant'}
       >
         <SettingRow label={isZh ? '默认向量数据库' : 'Default Vector Backend'}>
           <div className="flex items-center gap-2">
             <PillSelect
               value={selectedBackend}
-              onChange={(v) => onChange('vector_db', v)}
+              onChange={(v) => onChange('vector_db', v, true)}
               options={[
                 { value: 'pgvector', label: 'PostgreSQL pgvector' },
                 { value: 'chroma', label: 'ChromaDB' },
@@ -217,7 +216,7 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? '内容提取引擎' : 'Extraction Engine'}>
           <PillSelect
             value={String(section.content_extraction_engine || 'default')}
-            onChange={(v) => onChange('content_extraction_engine', v)}
+            onChange={(v) => onChange('content_extraction_engine', v, true)}
             options={[
               { value: 'default', label: isZh ? '内置解析器 (PyMuPDF/DOCX/XLSX/PPTX)' : 'Built-in Default' },
               { value: 'tika', label: 'Apache Tika Server' },
@@ -269,7 +268,7 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? '文本分块器 (Text Splitter)' : 'Text Splitter'}>
           <PillSelect
             value={String(section.text_splitter || 'recursive')}
-            onChange={(v) => onChange('text_splitter', v)}
+            onChange={(v) => onChange('text_splitter', v, true)}
             options={[
               { value: 'recursive', label: isZh ? '递归字符分块 (中英文句界)' : 'Recursive Character' },
               { value: 'token', label: 'Token 分块 (tiktoken cl100k)' },
@@ -306,7 +305,7 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? 'Embedding 引擎' : 'Embedding Engine'}>
           <PillSelect
             value={String(section.embedding_engine || 'openai')}
-            onChange={(v) => onChange('embedding_engine', v)}
+            onChange={(v) => onChange('embedding_engine', v, true)}
             options={[
               { value: 'openai', label: 'OpenAI Compatible' },
               { value: 'ollama', label: 'Ollama' },
@@ -397,7 +396,7 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? '重排引擎 (Reranking)' : 'Reranking Engine'}>
           <PillSelect
             value={String(section.reranking_engine || '')}
-            onChange={(v) => onChange('reranking_engine', v)}
+            onChange={(v) => onChange('reranking_engine', v, true)}
             options={[
               { value: '', label: isZh ? '关闭' : 'Disabled' },
               { value: 'external', label: 'External Rerank API (Cohere/BGE/Jina)' },
@@ -480,12 +479,6 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
         </SettingRow>
       </SettingSection>
 
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
-
       <ConfirmDialog
         open={resetOpen}
         title={isZh ? '确定清空全部向量分块？' : 'Reset All Vector Chunks?'}
@@ -508,8 +501,8 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
 /* ============================================================================
  * 2. Admin -> Web Search (Tavily + SearXNG + Domain Filter + Web Loader)
  * ========================================================================== */
-export function AdminWebSearchTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminWebSearchTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
 
   return (
@@ -533,7 +526,7 @@ export function AdminWebSearchTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? '默认搜索引擎' : 'Default Search Engine'}>
           <PillSelect
             value={String(section.engine || 'tavily')}
-            onChange={(v) => onChange('engine', v)}
+            onChange={(v) => onChange('engine', v, true)}
             options={[
               { value: 'tavily', label: 'Tavily' },
               { value: 'searxng', label: 'SearXNG' },
@@ -599,7 +592,7 @@ export function AdminWebSearchTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? '网页加载引擎' : 'Web Loader Engine'}>
           <PillSelect
             value={String(section.web_loader_engine || 'default')}
-            onChange={(v) => onChange('web_loader_engine', v)}
+            onChange={(v) => onChange('web_loader_engine', v, true)}
             options={[
               { value: 'default', label: isZh ? '内置 HTTP 抓取' : 'Built-in HTTP' },
               { value: 'tavily', label: 'Tavily Extract' },
@@ -620,12 +613,6 @@ export function AdminWebSearchTab({ section, onChange, onSave, busy }: AdminSect
           />
         </SettingRow>
       </SettingSection>
-
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
     </div>
   );
 }
@@ -644,8 +631,8 @@ interface ExternalKnowledgeSource {
   enabled: boolean;
 }
 
-export function AdminIntegrationsTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [mcps, setMcps] = useState<McpServerItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -781,12 +768,6 @@ export function AdminIntegrationsTab({ section, onChange, onSave, busy }: AdminS
         </SettingRow>
       </SettingSection>
 
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
-
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -893,9 +874,9 @@ export function AdminIntegrationsTab({ section, onChange, onSave, busy }: AdminS
                 const nextList = editing
                   ? sources.map((x) => (x.id === editing.id ? nextItem : x))
                   : [...sources, nextItem];
-                onChange('external_knowledge_sources', nextList);
+                onChange('external_knowledge_sources', nextList, true);
                 setModalOpen(false);
-                toast.info(isZh ? '已更新列表，请点击下方“保存”生效' : 'Updated — click Save to persist');
+                toast.success(isZh ? '外部知识源已保存' : 'External knowledge source saved');
               }}
             >
               {isZh ? '确定' : 'Confirm'}
@@ -1019,8 +1000,7 @@ export function AdminDatabaseTab({ onConfigImported }: { onConfigImported: () =>
   );
 }
 
-export function AdminObservabilityTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { t } = useUiStore();
+export function AdminObservabilityTab({ section, onChange }: AdminSectionProps) {
   return (
     <SettingSection
       title="Langfuse Observability Tracing"
@@ -1054,11 +1034,6 @@ export function AdminObservabilityTab({ section, onChange, onSave, busy }: Admin
           className={inputCls}
         />
       </SettingRow>
-      <div className="flex justify-end p-4">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
     </SettingSection>
   );
 }

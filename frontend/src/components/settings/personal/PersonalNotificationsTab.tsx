@@ -184,6 +184,7 @@ export function PersonalNotificationsTab() {
               type="email"
               value={notifEmail}
               onChange={(e) => setNotifEmail(e.target.value)}
+              onBlur={() => void persistNotificationInfo(webhooks, notifEmail, emailDelivery)}
               placeholder={user?.email || 'you@company.com'}
               className="h-8 w-60 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
             />
@@ -194,7 +195,11 @@ export function PersonalNotificationsTab() {
           >
             <PillSelect
               value={emailDelivery}
-              onChange={(v) => setEmailDelivery(v as 'away' | 'always')}
+              onChange={(v) => {
+                const next = v as 'away' | 'always';
+                setEmailDelivery(next);
+                void persistNotificationInfo(webhooks, notifEmail, next);
+              }}
               options={[
                 { value: 'always', label: isZh ? '始终发送' : 'Always' },
                 { value: 'away', label: isZh ? '仅离开页面时' : 'Only when away' },
@@ -220,13 +225,6 @@ export function PersonalNotificationsTab() {
               <Send className="size-3" />
               <span>{isZh ? '发送测试邮件' : 'Test Email'}</span>
             </SecondaryPillButton>
-            <PrimaryPillButton
-              type="button"
-              disabled={busy}
-              onClick={() => persistNotificationInfo(webhooks)}
-            >
-              {isZh ? '保存邮件设置' : 'Save Email'}
-            </PrimaryPillButton>
           </div>
         </SettingSection>
       )}

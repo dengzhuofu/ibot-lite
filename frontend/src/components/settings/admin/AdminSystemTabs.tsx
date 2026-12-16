@@ -5,7 +5,6 @@ import { api, type BannerItem, type GroupItem, type ModelItem } from '@/api/clie
 import {
   PillSelect,
   PillSwitch,
-  PrimaryPillButton,
   SecondaryPillButton,
   SettingRow,
   SettingSection,
@@ -16,9 +15,9 @@ import { useUiStore } from '@/stores/ui';
 
 export interface AdminSectionProps {
   section: Record<string, unknown>;
-  onChange: (key: string, val: unknown) => void;
-  onSave: () => Promise<void>;
-  busy: boolean;
+  onChange: (key: string, val: unknown, immediate?: boolean) => void;
+  onSave?: () => Promise<void>;
+  busy?: boolean;
 }
 
 const inputCls =
@@ -37,8 +36,8 @@ interface EventWebhook {
   enabled: boolean;
 }
 
-export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminGeneralTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [showDefaultUi, setShowDefaultUi] = useState(false);
 
@@ -133,7 +132,8 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                   onChange={(v) =>
                     onChange(
                       'banners',
-                      banners.map((x, i) => (i === idx ? { ...x, type: v as BannerItem['type'] } : x))
+                      banners.map((x, i) => (i === idx ? { ...x, type: v as BannerItem['type'] } : x)),
+                      true
                     )
                   }
                   options={[
@@ -148,7 +148,8 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                   onChange={(v) =>
                     onChange(
                       'banners',
-                      banners.map((x, i) => (i === idx ? { ...x, locale: v } : x))
+                      banners.map((x, i) => (i === idx ? { ...x, locale: v } : x)),
+                      true
                     )
                   }
                   options={[
@@ -166,7 +167,8 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                         'banners',
                         banners.map((x, i) =>
                           i === idx ? { ...x, dismissible: e.target.checked } : x
-                        )
+                        ),
+                        true
                       )
                     }
                   />
@@ -174,7 +176,7 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                 </label>
                 <button
                   type="button"
-                  onClick={() => onChange('banners', banners.filter((_, i) => i !== idx))}
+                  onClick={() => onChange('banners', banners.filter((_, i) => i !== idx), true)}
                   className="rounded-full p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
                 >
                   <Trash2 className="size-3.5" />
@@ -237,7 +239,7 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
             <InterfaceSettingsPanel
               value={defaultUi}
               isZh={isZh}
-              onChange={(patch) => onChange('default_interface_settings', { ...defaultUi, ...patch })}
+              onChange={(patch) => onChange('default_interface_settings', { ...defaultUi, ...patch }, true)}
             />
           </div>
         )}
@@ -278,7 +280,7 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                   ...(i18nOverrides[i18nLocale] || {}),
                   [newI18nKey.trim()]: newI18nVal,
                 };
-                onChange('i18n_overrides', { ...i18nOverrides, [i18nLocale]: nextLocaleMap });
+                onChange('i18n_overrides', { ...i18nOverrides, [i18nLocale]: nextLocaleMap }, true);
                 setNewI18nKey('');
                 setNewI18nVal('');
               }}
@@ -296,7 +298,7 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                 onClick={() => {
                   const copy = { ...(i18nOverrides[i18nLocale] || {}) };
                   delete copy[k];
-                  onChange('i18n_overrides', { ...i18nOverrides, [i18nLocale]: copy });
+                  onChange('i18n_overrides', { ...i18nOverrides, [i18nLocale]: copy }, true);
                 }}
                 className="rounded-full p-1 text-gray-400 hover:text-red-600"
               >
@@ -354,7 +356,8 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
                   onChange={(v) =>
                     onChange(
                       'event_webhooks',
-                      eventHooks.map((x, i) => (i === idx ? { ...x, enabled: v } : x))
+                      eventHooks.map((x, i) => (i === idx ? { ...x, enabled: v } : x)),
+                      true
                     )
                   }
                 />
@@ -382,12 +385,6 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
           </SecondaryPillButton>
         </div>
       </SettingSection>
-
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
     </div>
   );
 }
@@ -395,8 +392,8 @@ export function AdminGeneralTab({ section, onChange, onSave, busy }: AdminSectio
 /* ============================================================================
  * 2. Admin -> Authentication (Access, MFA Policy, Pending, OAuth/OIDC, LDAP)
  * ========================================================================== */
-export function AdminAuthenticationTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminAuthenticationTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [groups, setGroups] = useState<GroupItem[]>([]);
 
@@ -410,7 +407,7 @@ export function AdminAuthenticationTab({ section, onChange, onSave, busy }: Admi
         <SettingRow label={isZh ? '默认新用户角色' : 'Default User Role'}>
           <PillSelect
             value={String(section.default_user_role || 'pending')}
-            onChange={(v) => onChange('default_user_role', v)}
+            onChange={(v) => onChange('default_user_role', v, true)}
             options={[
               { value: 'pending', label: isZh ? '待审批 (pending)' : 'Pending' },
               { value: 'user', label: isZh ? '普通用户 (user)' : 'User' },
@@ -420,7 +417,7 @@ export function AdminAuthenticationTab({ section, onChange, onSave, busy }: Admi
         <SettingRow label={isZh ? '默认加入用户组' : 'Default User Group'}>
           <PillSelect
             value={String(section.default_group_id || '')}
-            onChange={(v) => onChange('default_group_id', v)}
+            onChange={(v) => onChange('default_group_id', v, true)}
             options={[
               { value: '', label: isZh ? '无' : 'None' },
               ...groups.map((g) => ({ value: g.id, label: g.name })),
@@ -613,12 +610,6 @@ export function AdminAuthenticationTab({ section, onChange, onSave, busy }: Admi
           </>
         )}
       </SettingSection>
-
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
     </div>
   );
 }
@@ -680,9 +671,9 @@ const EMAIL_PRESETS = [
   },
 ];
 
-export function AdminEmailTab({ section, onChange, onSave, busy }: AdminSectionProps) {
+export function AdminEmailTab({ section, onChange }: AdminSectionProps) {
   const { user } = useAuthStore();
-  const { locale, t } = useUiStore();
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [testEmail, setTestEmail] = useState(user?.email || '');
   const [testing, setTesting] = useState(false);
@@ -746,7 +737,7 @@ export function AdminEmailTab({ section, onChange, onSave, busy }: AdminSectionP
             ))}
             <button
               type="button"
-              onClick={() => onChange('preset', 'custom')}
+              onClick={() => onChange('preset', 'custom', true)}
               className={`h-7 rounded-full px-3 text-xs transition ${
                 activePresetId === 'custom'
                   ? 'bg-[#0e385f] text-white dark:bg-[#2a689e]'
@@ -789,8 +780,8 @@ export function AdminEmailTab({ section, onChange, onSave, busy }: AdminSectionP
             <PillSelect
               value={String(section.encryption || 'starttls')}
               onChange={(v) => {
-                onChange('encryption', v);
-                onChange('use_tls', v !== 'none');
+                onChange('encryption', v, false);
+                onChange('use_tls', v !== 'none', true);
               }}
               options={[
                 { value: 'starttls', label: 'STARTTLS' },
@@ -869,9 +860,6 @@ export function AdminEmailTab({ section, onChange, onSave, busy }: AdminSectionP
               <span>{isZh ? '发送测试邮件' : 'Send Test'}</span>
             </SecondaryPillButton>
           </div>
-          <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-            {t('settings.save')}
-          </PrimaryPillButton>
         </div>
       </SettingSection>
     </div>
@@ -881,8 +869,8 @@ export function AdminEmailTab({ section, onChange, onSave, busy }: AdminSectionP
 /* ============================================================================
  * 4. Admin -> Interface & Tasks (Task Model, Compaction, Tool Policy, Prompts)
  * ========================================================================== */
-export function AdminInterfaceTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminInterfaceTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const [models, setModels] = useState<ModelItem[]>([]);
 
@@ -906,7 +894,7 @@ export function AdminInterfaceTab({ section, onChange, onSave, busy }: AdminSect
         <SettingRow label={isZh ? '默认任务模型' : 'Task Model'}>
           <PillSelect
             value={String(section.task_model || '')}
-            onChange={(v) => onChange('task_model', v)}
+            onChange={(v) => onChange('task_model', v, true)}
             options={[
               { value: '', label: isZh ? '跟随当前对话模型' : 'Use Active Chat Model' },
               ...models.map((m) => ({ value: m.id, label: m.name })),
@@ -1081,17 +1069,11 @@ export function AdminInterfaceTab({ section, onChange, onSave, busy }: AdminSect
           <SettingRow key={item.key} label={isZh ? item.zh : item.en}>
             <PillSwitch
               checked={visibility[item.key] !== false}
-              onChange={(v) => onChange('visibility', { ...visibility, [item.key]: v })}
+              onChange={(v) => onChange('visibility', { ...visibility, [item.key]: v }, true)}
             />
           </SettingRow>
         ))}
       </SettingSection>
-
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
     </div>
   );
 }

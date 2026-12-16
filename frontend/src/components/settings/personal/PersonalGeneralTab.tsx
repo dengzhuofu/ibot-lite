@@ -5,7 +5,6 @@ import { api } from '@/api/client';
 import {
   PillSelect,
   PillSwitch,
-  PrimaryPillButton,
   SecondaryPillButton,
   SettingRow,
   SettingSection,
@@ -86,7 +85,7 @@ export function PersonalGeneralTab() {
     }
     return [];
   });
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   useEffect(() => {
     const isP = FONT_PRESETS.some((p) => p.id === fontFamily);
@@ -94,11 +93,25 @@ export function PersonalGeneralTab() {
     if (!isP) setCustomFont(fontFamily);
   }, [fontFamily]);
 
-  const handleSavePromptAndParams = async () => {
-    setSaving(true);
+  const persistPromptAndParams = async (
+    overrides?: Partial<{
+      systemPrompt: string;
+      streamResponse: boolean;
+      functionCalling: string;
+      reasoningEffort: string;
+      customParams: CustomParamEntry[];
+    }>
+  ) => {
+    const nextSystem = overrides?.systemPrompt ?? systemPrompt;
+    const nextStream = overrides?.streamResponse ?? streamResponse;
+    const nextFc = overrides?.functionCalling ?? functionCalling;
+    const nextRe = overrides?.reasoningEffort ?? reasoningEffort;
+    const nextCustom = overrides?.customParams ?? customParams;
+
+    setSaveState('saving');
     try {
       const nextParams: Record<string, unknown> = {
-        stream_response: streamResponse,
+        stream_response: nextStream,
       };
       const putNum = (k: string, raw: string) => {
         if (raw.trim() !== '' && !Number.isNaN(Number(raw))) nextParams[k] = Number(raw);
@@ -116,11 +129,11 @@ export function PersonalGeneralTab() {
           .map((s) => s.trim())
           .filter(Boolean);
       }
-      if (functionCalling) nextParams.function_calling = functionCalling;
-      if (reasoningEffort) nextParams.reasoning_effort = reasoningEffort;
+      if (nextFc) nextParams.function_calling = nextFc;
+      if (nextRe) nextParams.reasoning_effort = nextRe;
 
       const cpObj: Record<string, unknown> = {};
-      for (const entry of customParams) {
+      for (const entry of nextCustom) {
         const k = entry.key.trim();
         if (!k) continue;
         try {
@@ -139,16 +152,18 @@ export function PersonalGeneralTab() {
           locale,
           textScale,
           fontFamily,
-          system: systemPrompt.trim() || null,
+          system: nextSystem.trim() || null,
           params: nextParams,
         },
       });
       await refreshUser();
-      toast.success(t('settings.saved'));
+      setSaveState('saved');
+      window.setTimeout(() => {
+        setSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+      }, 1800);
     } catch (err) {
+      setSaveState('idle');
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -256,10 +271,11 @@ export function PersonalGeneralTab() {
             rows={4}
             value={systemPrompt}
             onChange={(e) => setSystemPrompt(e.target.value)}
+            onBlur={() => void persistPromptAndParams()}
             placeholder={
               isZh
-                ? '输入您的默认系统提示词（留空则使用系统默认）...'
-                : 'Enter your default system prompt...'
+                ? '输入您的默认系统提示词（留空则使用系统默认，失焦自动保存）...'
+                : 'Enter your default system prompt (auto-saves on blur)...'
             }
             className="w-full resize-y rounded-xl border border-black/[0.06] bg-gray-50/60 p-3 text-[13px] outline-none focus:border-[#0e385f]/40 dark:border-white/[0.08] dark:bg-white/[0.03]"
           />
@@ -280,7 +296,13 @@ export function PersonalGeneralTab() {
         {showAdvanced && (
           <div className="divide-y divide-black/[0.05] dark:divide-white/[0.05]">
             <SettingRow label={isZh ? '流式输出 (Stream)' : 'Stream Response'}>
-              <PillSwitch checked={streamResponse} onChange={setStreamResponse} />
+              <PillSwitch
+                checked={streamResponse}
+                onChange={(v) => {
+                  setStreamResponse(v);
+                  void persistPromptAndParams({ streamResponse: v });
+                }}
+              />
             </SettingRow>
             <SettingRow label="Temperature" description="0.0 - 2.0">
               <input
@@ -290,6 +312,7 @@ export function PersonalGeneralTab() {
                 max="2"
                 value={temperature}
                 onChange={(e) => setTemperature(e.target.value)}
+                onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
                 className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
               />
@@ -302,6 +325,7 @@ export function PersonalGeneralTab() {
                 max="1"
                 value={topP}
                 onChange={(e) => setTopP(e.target.value)}
+                onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
                 className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
               />
@@ -312,6 +336,7 @@ export function PersonalGeneralTab() {
                 min="1"
                 value={maxTokens}
                 onChange={(e) => setMaxTokens(e.target.value)}
+                onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
                 className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
               />
@@ -321,6 +346,7 @@ export function PersonalGeneralTab() {
                 type="number"
                 value={seed}
                 onChange={(e) => setSeed(e.target.value)}
+                onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '随机' : 'Random'}
                 className="h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
               />
@@ -329,6 +355,7 @@ export function PersonalGeneralTab() {
               <input
                 value={stopSeq}
                 onChange={(e) => setStopSeq(e.target.value)}
+                onBlur={() => void persistPromptAndParams()}
                 placeholder="e.g. END,###"
                 className="h-8 w-44 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
               />
@@ -342,6 +369,7 @@ export function PersonalGeneralTab() {
                   max="2"
                   value={freqPenalty}
                   onChange={(e) => setFreqPenalty(e.target.value)}
+                  onBlur={() => void persistPromptAndParams()}
                   placeholder="Freq"
                   className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
                 />
@@ -352,6 +380,7 @@ export function PersonalGeneralTab() {
                   max="2"
                   value={presPenalty}
                   onChange={(e) => setPresPenalty(e.target.value)}
+                  onBlur={() => void persistPromptAndParams()}
                   placeholder="Pres"
                   className="h-8 w-20 rounded-xl border border-black/[0.08] bg-transparent px-2 text-xs outline-none dark:border-white/[0.12]"
                 />
@@ -365,6 +394,7 @@ export function PersonalGeneralTab() {
                 min="1000"
                 value={compactThreshold}
                 onChange={(e) => setCompactThreshold(e.target.value)}
+                onBlur={() => void persistPromptAndParams()}
                 placeholder={isZh ? '默认' : 'Default'}
                 className="h-8 w-32 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
               />
@@ -372,7 +402,10 @@ export function PersonalGeneralTab() {
             <SettingRow label={isZh ? '函数调用模式' : 'Function Calling'}>
               <PillSelect
                 value={functionCalling}
-                onChange={setFunctionCalling}
+                onChange={(v) => {
+                  setFunctionCalling(v);
+                  void persistPromptAndParams({ functionCalling: v });
+                }}
                 options={[
                   { value: '', label: isZh ? '默认' : 'Default' },
                   { value: 'native', label: 'Native' },
@@ -382,7 +415,10 @@ export function PersonalGeneralTab() {
             <SettingRow label={isZh ? '推理深度 (Reasoning Effort)' : 'Reasoning Effort'}>
               <PillSelect
                 value={reasoningEffort}
-                onChange={setReasoningEffort}
+                onChange={(v) => {
+                  setReasoningEffort(v);
+                  void persistPromptAndParams({ reasoningEffort: v });
+                }}
                 options={[
                   { value: '', label: isZh ? '默认' : 'Default' },
                   { value: 'low', label: 'Low' },
@@ -415,6 +451,7 @@ export function PersonalGeneralTab() {
                         p.map((row, i) => (i === idx ? { ...row, key: e.target.value } : row))
                       )
                     }
+                    onBlur={() => void persistPromptAndParams()}
                     placeholder="param_key"
                     className="h-8 w-40 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
                   />
@@ -425,12 +462,17 @@ export function PersonalGeneralTab() {
                         p.map((row, i) => (i === idx ? { ...row, value: e.target.value } : row))
                       )
                     }
+                    onBlur={() => void persistPromptAndParams()}
                     placeholder='JSON or string value'
                     className="h-8 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
                   />
                   <button
                     type="button"
-                    onClick={() => setCustomParams((p) => p.filter((_, i) => i !== idx))}
+                    onClick={() => {
+                      const next = customParams.filter((_, i) => i !== idx);
+                      setCustomParams(next);
+                      void persistPromptAndParams({ customParams: next });
+                    }}
                     className="rounded-full p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
                   >
                     <Trash2 className="size-3.5" />
@@ -442,11 +484,25 @@ export function PersonalGeneralTab() {
         )}
       </SettingSection>
 
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={saving} onClick={handleSavePromptAndParams}>
-          {saving ? (isZh ? '保存中...' : 'Saving...') : t('settings.save')}
-        </PrimaryPillButton>
-      </div>
+      {saveState !== 'idle' && (
+        <div className="flex justify-end text-[11px]">
+          <span
+            className={`rounded-full px-2.5 py-0.5 ${
+              saveState === 'saving'
+                ? 'bg-black/[0.04] text-gray-500 dark:bg-white/[0.06] dark:text-gray-400'
+                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            {saveState === 'saving'
+              ? isZh
+                ? '保存中...'
+                : 'Saving...'
+              : isZh
+                ? '✓ 已自动保存'
+                : '✓ Saved'}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

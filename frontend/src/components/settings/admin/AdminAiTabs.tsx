@@ -391,7 +391,7 @@ export function AdminConnectionsTab() {
 /* ============================================================================
  * 2. Admin -> Models (Defaults Panel, Reorder, Visibility Filter, Batch Ops)
  * ========================================================================== */
-export function AdminModelsTab({ section, onChange, onSave, busy }: AdminSectionProps) {
+export function AdminModelsTab({ section, onChange }: AdminSectionProps) {
   const { locale } = useUiStore();
   const { loadWorkspaceMeta } = useChatStore();
   const isZh = locale === 'zh-CN';
@@ -450,7 +450,7 @@ export function AdminModelsTab({ section, onChange, onSave, busy }: AdminSection
   const toggleInList = (field: 'default_models' | 'default_pinned_models', id: string) => {
     const curr = field === 'default_models' ? defaultModels : defaultPinned;
     const next = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
-    onChange(field, next);
+    onChange(field, next, true);
   };
 
   return (
@@ -490,11 +490,6 @@ export function AdminModelsTab({ section, onChange, onSave, busy }: AdminSection
                 </span>
               ))
             )}
-          </div>
-          <div className="flex justify-end">
-            <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-              {isZh ? '保存默认模型设置' : 'Save Model Defaults'}
-            </PrimaryPillButton>
           </div>
         </div>
       </SettingSection>
@@ -685,8 +680,8 @@ export function AdminModelsTab({ section, onChange, onSave, busy }: AdminSection
 /* ============================================================================
  * 3. Admin -> Subagents
  * ========================================================================== */
-export function AdminSubagentsTab({ section, onChange, onSave, busy }: AdminSectionProps) {
-  const { locale, t } = useUiStore();
+export function AdminSubagentsTab({ section, onChange }: AdminSectionProps) {
+  const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
   const numCls =
     'h-8 w-28 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]';
@@ -761,12 +756,6 @@ export function AdminSubagentsTab({ section, onChange, onSave, busy }: AdminSect
           />
         </div>
       </SettingSection>
-
-      <div className="flex justify-end">
-        <PrimaryPillButton type="button" disabled={busy} onClick={onSave}>
-          {t('settings.save')}
-        </PrimaryPillButton>
-      </div>
     </div>
   );
 }

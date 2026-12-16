@@ -101,10 +101,28 @@ export function PersonalAccountTab() {
     toast.success(isZh ? '已复制' : 'Copied');
   };
 
-  const handleSaveProfile = async () => {
+  const [profileSaveState, setProfileSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+
+  const handleSaveProfile = async (
+    overrides?: Partial<{
+      name: string;
+      avatarUrl: string;
+      bio: string;
+      gender: string;
+      birthDate: string;
+      variables: UserVariable[];
+    }>
+  ) => {
+    const nextName = overrides?.name ?? name;
+    const nextAvatar = overrides?.avatarUrl ?? avatarUrl;
+    const nextBio = overrides?.bio ?? bio;
+    const nextGender = overrides?.gender ?? gender;
+    const nextBirth = overrides?.birthDate ?? birthDate;
+    const nextVars = overrides?.variables ?? variables;
+
     const seen = new Set<string>();
     const cleanedVars: UserVariable[] = [];
-    for (const v of variables) {
+    for (const v of nextVars) {
       const k = v.key.trim();
       if (!k) continue;
       if (!/^[a-z][a-z0-9_]*$/.test(k)) {
@@ -123,24 +141,26 @@ export function PersonalAccountTab() {
       cleanedVars.push({ key: k, value: v.value });
     }
 
-    setBusy(true);
+    setProfileSaveState('saving');
     try {
       await api.updateMe({
-        name: name.trim() || user?.name,
-        profile_image_url: avatarUrl || '',
+        name: nextName.trim() || user?.name,
+        profile_image_url: nextAvatar || '',
         info: {
-          bio: bio.trim(),
-          gender,
-          birth_date: birthDate,
+          bio: nextBio.trim(),
+          gender: nextGender,
+          birth_date: nextBirth,
           variables: cleanedVars,
         },
       });
       await refreshUser();
-      toast.success(t('settings.saved'));
+      setProfileSaveState('saved');
+      window.setTimeout(() => {
+        setProfileSaveState((prev) => (prev === 'saved' ? 'idle' : prev));
+      }, 1800);
     } catch (err) {
+      setProfileSaveState('idle');
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -207,6 +227,7 @@ export function PersonalAccountTab() {
                 try {
                   const dataUrl = await compressAvatarToWebp(f);
                   setAvatarUrl(dataUrl);
+                  void handleSaveProfile({ avatarUrl: dataUrl });
                 } catch {
                   toast.error(isZh ? '头像处理失败' : 'Failed to process image');
                 }
@@ -224,7 +245,10 @@ export function PersonalAccountTab() {
               {avatarUrl && (
                 <button
                   type="button"
-                  onClick={() => setAvatarUrl('')}
+                  onClick={() => {
+                    setAvatarUrl('');
+                    void handleSaveProfile({ avatarUrl: '' });
+                  }}
                   className="text-[11px] text-gray-400 hover:text-red-500"
                 >
                   {isZh ? '移除头像' : 'Remove photo'}
@@ -238,6 +262,7 @@ export function PersonalAccountTab() {
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
+            onBlur={() => void handleSaveProfile()}
             className="h-8 w-56 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
           />
         </SettingRow>
@@ -248,6 +273,7 @@ export function PersonalAccountTab() {
           <input
             value={bio}
             onChange={(e) => setBio(e.target.value)}
+            onBlur={() => void handleSaveProfile()}
             placeholder={isZh ? '例如：供应链运营 / 偏向简洁要点输出' : 'e.g. Product Engineer'}
             className="h-8 w-64 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
           />
@@ -255,7 +281,10 @@ export function PersonalAccountTab() {
         <SettingRow label={isZh ? '性别' : 'Gender'}>
           <PillSelect
             value={gender}
-            onChange={setGender}
+            onChange={(v) => {
+              setGender(v);
+              void handleSaveProfile({ gender: v });
+            }}
             options={[
               { value: '', label: isZh ? '暂不透露' : 'Prefer not to say' },
               { value: 'male', label: isZh ? '男' : 'Male' },
@@ -268,7 +297,11 @@ export function PersonalAccountTab() {
           <input
             type="date"
             value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setBirthDate(v);
+              void handleSaveProfile({ birthDate: v });
+            }}
             className="h-8 rounded-xl border border-black/[0.08] bg-transparent px-3 text-xs outline-none dark:border-white/[0.12]"
           />
         </SettingRow>
@@ -298,6 +331,7 @@ export function PersonalAccountTab() {
                       p.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r))
                     )
                   }
+                  onBlur={() => void handleSaveProfile()}
                   placeholder="department_name"
                   className="h-8 w-40 rounded-xl border border-black/[0.08] bg-transparent px-2.5 font-mono text-xs outline-none dark:border-white/[0.12]"
                 />
@@ -308,12 +342,17 @@ export function PersonalAccountTab() {
                       p.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r))
                     )
                   }
+                  onBlur={() => void handleSaveProfile()}
                   placeholder={isZh ? '变量值' : 'Value'}
                   className="h-8 flex-1 rounded-xl border border-black/[0.08] bg-transparent px-2.5 text-xs outline-none dark:border-white/[0.12]"
                 />
                 <button
                   type="button"
-                  onClick={() => setVariables((p) => p.filter((_, i) => i !== idx))}
+                  onClick={() => {
+                    const next = variables.filter((_, i) => i !== idx);
+                    setVariables(next);
+                    void handleSaveProfile({ variables: next });
+                  }}
                   className="rounded-full p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
                 >
                   <Trash2 className="size-3.5" />
@@ -329,9 +368,23 @@ export function PersonalAccountTab() {
               <Plus className="size-3.5" />
               <span>{isZh ? '添加变量' : 'Add Variable'}</span>
             </SecondaryPillButton>
-            <PrimaryPillButton type="button" disabled={busy} onClick={handleSaveProfile}>
-              {isZh ? '保存资料与变量' : 'Save Profile'}
-            </PrimaryPillButton>
+            {profileSaveState !== 'idle' && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  profileSaveState === 'saving'
+                    ? 'bg-black/[0.04] text-gray-500 dark:bg-white/[0.06] dark:text-gray-400'
+                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {profileSaveState === 'saving'
+                  ? isZh
+                    ? '保存中...'
+                    : 'Saving...'
+                  : isZh
+                    ? '✓ 已自动保存'
+                    : '✓ Saved'}
+              </span>
+            )}
           </div>
         </div>
       </SettingSection>

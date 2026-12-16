@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Search, User as UserIcon, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronRight, Loader2, Search, User as UserIcon, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client';
 import { InterfaceSettingsPanel } from '@/components/settings/personal/InterfaceSettingsPanel';
@@ -70,24 +70,75 @@ export function SettingsModal() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sysSettings, setSysSettings] = useState<Record<string, Record<string, unknown>>>({});
   const [busy, setBusy] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+
+  const latestSysRef = useRef<Record<string, Record<string, unknown>>>({});
+  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const savedHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    latestSysRef.current = sysSettings;
+  }, [sysSettings]);
 
   useEffect(() => {
     setScope(settingsTab.startsWith('admin:') && isAdmin ? 'admin' : 'personal');
   }, [settingsTab, isAdmin]);
 
+  const persistSectionNow = useCallback(
+    async (section: string, overrideData?: Record<string, unknown>) => {
+      if (timersRef.current[section]) {
+        clearTimeout(timersRef.current[section]);
+        delete timersRef.current[section];
+      }
+      const payload = overrideData ?? latestSysRef.current[section] ?? {};
+      setBusy(true);
+      setSaveStatus('saving');
+      try {
+        const updated = await api.updateSystemSetting(section, payload);
+        latestSysRef.current = { ...latestSysRef.current, [section]: updated };
+        setSysSettings((prev) => ({ ...prev, [section]: updated }));
+        await refreshUser();
+        setSaveStatus('saved');
+        if (savedHideTimerRef.current) clearTimeout(savedHideTimerRef.current);
+        savedHideTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2200);
+      } catch (err) {
+        setSaveStatus('idle');
+        toast.error(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshUser]
+  );
+
+  const flushPendingSaves = useCallback(() => {
+    const pendingSections = Object.keys(timersRef.current);
+    for (const sec of pendingSections) {
+      void persistSectionNow(sec);
+    }
+  }, [persistSectionNow]);
+
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen) {
+      flushPendingSaves();
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSettingsOpen(false);
+      if (e.key === 'Escape') {
+        flushPendingSaves();
+        setSettingsOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settingsOpen, setSettingsOpen]);
+  }, [settingsOpen, setSettingsOpen, flushPendingSaves]);
 
   const loadSystemSettings = async () => {
     if (!isAdmin) return;
     try {
-      setSysSettings(await api.getSystemSettings());
+      const data = await api.getSystemSettings();
+      latestSysRef.current = data;
+      setSysSettings(data);
     } catch {
       // ignore
     }
@@ -329,25 +380,30 @@ export function SettingsModal() {
       ? adminTabs
       : personalTabs;
 
-  const updateField = (section: string, key: string, val: unknown) => {
+  const updateField = (section: string, key: string, val: unknown, immediate?: boolean) => {
+    const nextSection = { ...(latestSysRef.current[section] || {}), [key]: val };
+    latestSysRef.current = { ...latestSysRef.current, [section]: nextSection };
     setSysSettings((prev) => ({
       ...prev,
-      [section]: { ...(prev[section] || {}), [key]: val },
+      [section]: nextSection,
     }));
+
+    // Booleans (switches) and explicit immediate controls (selects, presets, list actions) save immediately;
+    // text/number inputs debounce cleanly so typing never lags or loses changes.
+    const shouldSaveNow = immediate === true || typeof val === 'boolean';
+    if (shouldSaveNow) {
+      void persistSectionNow(section, nextSection);
+    } else {
+      if (timersRef.current[section]) clearTimeout(timersRef.current[section]);
+      setSaveStatus('saving');
+      timersRef.current[section] = setTimeout(() => {
+        void persistSectionNow(section);
+      }, 650);
+    }
   };
 
   const saveSection = async (section: string) => {
-    setBusy(true);
-    try {
-      const updated = await api.updateSystemSetting(section, sysSettings[section] || {});
-      setSysSettings((prev) => ({ ...prev, [section]: updated }));
-      await refreshUser();
-      toast.success(t('settings.saved'));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
+    await persistSectionNow(section);
   };
 
   const allTabMeta = [...personalTabs, ...extraPersonalTabs, ...adminTabs];
@@ -355,7 +411,8 @@ export function SettingsModal() {
 
   const sectionProps = (sectionKey: string) => ({
     section: sysSettings[sectionKey] || {},
-    onChange: (k: string, v: unknown) => updateField(sectionKey, k, v),
+    onChange: (k: string, v: unknown, immediate?: boolean) =>
+      updateField(sectionKey, k, v, immediate),
     onSave: () => saveSection(sectionKey),
     busy,
   });
@@ -440,6 +497,7 @@ export function SettingsModal() {
                     <button
                       type="button"
                       onClick={() => {
+                        flushPendingSaves();
                         setSettingsTab(item.id);
                         if (q) setSearchQuery('');
                       }}
@@ -561,9 +619,26 @@ export function SettingsModal() {
           </button>
 
           <div className="settings-padded flex-1 space-y-5 overflow-y-auto pb-4">
-            <h2 className="text-[20px] font-normal tracking-tight text-gray-900 dark:text-white">
-              {currentTitle}
-            </h2>
+            <div className="flex items-center justify-between gap-3 pr-8">
+              <h2 className="text-[20px] font-normal tracking-tight text-gray-900 dark:text-white">
+                {currentTitle}
+              </h2>
+              {saveStatus !== 'idle' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-1 text-[11px] text-gray-500 dark:bg-white/[0.06] dark:text-gray-300">
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <Loader2 className="size-3 animate-spin" />
+                      <span>{isZh ? '保存中...' : 'Saving...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="size-3 text-emerald-500" />
+                      <span>{isZh ? '已自动保存' : 'Saved'}</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
 
             {/* PERSONAL TABS */}
             {settingsTab === 'general' && <PersonalGeneralTab />}
