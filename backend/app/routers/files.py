@@ -14,10 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import get_verified_user
-from app.models.auth import User
+from app.models.auth import SystemConfig, User
 from app.models.base import epoch_now
 from app.models.knowledge import FileRecord
-from app.retrieval.loaders.parser import extract_text_from_bytes
+from app.retrieval.loaders.parser import extract_text_async
 
 router = APIRouter()
 
@@ -59,6 +59,17 @@ async def upload_file(
     upload_root.mkdir(parents=True, exist_ok=True)
 
     raw = await file.read()
+    rag_row = (
+        await db.execute(select(SystemConfig).where(SystemConfig.key == "rag_settings"))
+    ).scalar_one_or_none()
+    rag_cfg = rag_row.value if rag_row and isinstance(rag_row.value, dict) else {}
+    max_mb = float(rag_cfg.get("max_file_size_mb") or 50)
+    if max_mb > 0 and len(raw) > int(max_mb * 1024 * 1024):
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds maximum allowed size of {int(max_mb)} MB.",
+        )
+
     filename = file.filename or "unnamed"
     sha256 = hashlib.sha256(raw).hexdigest()
     file_id = str(uuid.uuid4())
@@ -68,7 +79,12 @@ async def upload_file(
 
     extracted = ""
     try:
-        extracted = extract_text_from_bytes(filename, raw)
+        extracted = await extract_text_async(
+            filename,
+            raw,
+            rag_cfg,
+            content_type=file.content_type or "application/octet-stream",
+        )
     except Exception:
         extracted = ""
 

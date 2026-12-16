@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.auth import User
+from app.models.auth import SystemConfig, User
 from app.models.chat import ModelConnection, ModelRecord
 from app.models.extensions import MemoryRecord, SkillRecord
 
@@ -86,11 +86,17 @@ async def build_enriched_system_prompt(
     skill_ids: list[str] | None = None,
     rag_context: str = "",
     web_context: str = "",
+    user_query: str = "",
     include_memories: bool = True,
 ) -> str:
     parts: list[str] = []
     if custom_model and custom_model.system_prompt:
         parts.append(custom_model.system_prompt.strip())
+
+    # Inject personal default system prompt if configured
+    user_sys = (user.settings or {}).get("system")
+    if isinstance(user_sys, str) and user_sys.strip():
+        parts.append(user_sys.strip())
 
     # Inject attached skills
     merged_skill_ids = list(dict.fromkeys((custom_model.skill_ids if custom_model else []) + (skill_ids or [])))
@@ -106,8 +112,9 @@ async def build_enriched_system_prompt(
         for sk in rows:
             parts.append(f"## Skill: {sk.name}\n{sk.content}")
 
-    # Inject user's long-term memories
-    if include_memories:
+    # Inject user's long-term memories (respecting user & global toggles)
+    user_ui = (user.settings or {}).get("ui") if isinstance((user.settings or {}).get("ui"), dict) else {}
+    if include_memories and user_ui.get("memoriesEnabled", True) is not False:
         mem_rows = (
             await db.execute(
                 select(MemoryRecord)
@@ -121,11 +128,20 @@ async def build_enriched_system_prompt(
             parts.append(f"## User Memories\n{mem_text}")
 
     if rag_context:
-        parts.append(
-            "## Knowledge Base Context\n"
-            "Use the following verified enterprise knowledge snippets when relevant and cite their source filename:\n"
-            + rag_context
-        )
+        rag_row = (
+            await db.execute(select(SystemConfig).where(SystemConfig.key == "rag_settings"))
+        ).scalar_one_or_none()
+        rag_cfg = rag_row.value if rag_row and isinstance(rag_row.value, dict) else {}
+        custom_tpl = str(rag_cfg.get("rag_template") or "").strip()
+        if custom_tpl:
+            rendered = custom_tpl.replace("{{CONTEXT}}", rag_context).replace("{{QUERY}}", user_query)
+            parts.append(rendered)
+        else:
+            parts.append(
+                "## Knowledge Base Context\n"
+                "Use the following verified enterprise knowledge snippets when relevant and cite their source filename:\n"
+                + rag_context
+            )
 
     if web_context:
         parts.append(

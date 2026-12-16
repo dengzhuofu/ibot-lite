@@ -636,7 +636,7 @@ async def stream_chat_completion(
         try:
             from app.retrieval.service import search_knowledge_bases
 
-            hits = await search_knowledge_bases(db, kb_ids, body.prompt, top_k=5)
+            hits = await search_knowledge_bases(db, kb_ids, body.prompt)
             if hits:
                 rag_lines = []
                 for idx, h in enumerate(hits, start=1):
@@ -684,6 +684,7 @@ async def stream_chat_completion(
         skill_ids=body.skill_ids,
         rag_context=rag_context,
         web_context=web_context,
+        user_query=body.prompt,
     )
     if sys_prompt:
         conv_messages = [{"role": "system", "content": sys_prompt}] + conv_messages

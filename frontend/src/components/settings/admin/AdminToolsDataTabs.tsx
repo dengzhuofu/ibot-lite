@@ -100,32 +100,73 @@ export function AdminDocumentsTab({ section, onChange, onSave, busy }: AdminSect
         </SettingRow>
       </SettingSection>
 
-      <SettingSection title={isZh ? '文档解析与分块 (Content Extraction)' : 'Content Extraction & Chunking'}>
+      <SettingSection
+        title={isZh ? '文档解析与分块 (Content Extraction)' : 'Content Extraction & Chunking'}
+        description={
+          isZh
+            ? '内置支持 PyMuPDF/PDF、Word、Excel、PPT、Markdown/代码；需扫描件 OCR 可切换 Tika / Docling / 外部解析服务'
+            : 'Built-in PyMuPDF/PDF, Word, Excel, PPT, Markdown; use Tika/Docling/External for OCR'
+        }
+      >
         <SettingRow label={isZh ? '内容提取引擎' : 'Extraction Engine'}>
           <PillSelect
             value={String(section.content_extraction_engine || 'default')}
             onChange={(v) => onChange('content_extraction_engine', v)}
             options={[
-              { value: 'default', label: isZh ? '内置解析器 (PDF/DOCX/XLSX/MD)' : 'Built-in Default' },
-              { value: 'tika', label: 'Apache Tika' },
-              { value: 'docling', label: 'Docling' },
-              { value: 'external', label: isZh ? '外部解析服务' : 'External API' },
+              { value: 'default', label: isZh ? '内置解析器 (PyMuPDF/DOCX/XLSX/PPTX)' : 'Built-in Default' },
+              { value: 'tika', label: 'Apache Tika Server' },
+              { value: 'docling', label: 'Docling Serve' },
+              { value: 'external', label: isZh ? '外部解析接口 (HTTP)' : 'External Extractor API' },
             ]}
           />
         </SettingRow>
-        <SettingRow label={isZh ? 'PDF 图片 OCR 文字识别' : 'PDF Extract Images (OCR)'}>
-          <PillSwitch
-            checked={Boolean(section.pdf_extract_images_ocr)}
-            onChange={(v) => onChange('pdf_extract_images_ocr', v)}
-          />
-        </SettingRow>
+        {String(section.content_extraction_engine || 'default') === 'tika' && (
+          <SettingRow label="Apache Tika Server URL">
+            <input
+              value={String(section.tika_server_url || '')}
+              onChange={(e) => onChange('tika_server_url', e.target.value)}
+              placeholder="http://127.0.0.1:9998"
+              className={inputCls}
+            />
+          </SettingRow>
+        )}
+        {String(section.content_extraction_engine || 'default') === 'docling' && (
+          <SettingRow label="Docling Server URL">
+            <input
+              value={String(section.docling_server_url || '')}
+              onChange={(e) => onChange('docling_server_url', e.target.value)}
+              placeholder="http://127.0.0.1:5001"
+              className={inputCls}
+            />
+          </SettingRow>
+        )}
+        {String(section.content_extraction_engine || 'default') === 'external' && (
+          <>
+            <SettingRow label={isZh ? '外部解析接口 URL' : 'External Extractor URL'}>
+              <input
+                value={String(section.external_extractor_url || '')}
+                onChange={(e) => onChange('external_extractor_url', e.target.value)}
+                placeholder="https://ocr.internal/extract"
+                className={inputCls}
+              />
+            </SettingRow>
+            <SettingRow label={isZh ? '外部解析 API Key' : 'External Extractor API Key'}>
+              <input
+                type="password"
+                value={String(section.external_extractor_api_key || '')}
+                onChange={(e) => onChange('external_extractor_api_key', e.target.value)}
+                className={inputCls}
+              />
+            </SettingRow>
+          </>
+        )}
         <SettingRow label={isZh ? '文本分块器 (Text Splitter)' : 'Text Splitter'}>
           <PillSelect
             value={String(section.text_splitter || 'recursive')}
             onChange={(v) => onChange('text_splitter', v)}
             options={[
-              { value: 'recursive', label: isZh ? '递归字符分块' : 'Recursive Character' },
-              { value: 'token', label: 'Token Splitter' },
+              { value: 'recursive', label: isZh ? '递归字符分块 (中英文句界)' : 'Recursive Character' },
+              { value: 'token', label: 'Token 分块 (tiktoken cl100k)' },
             ]}
           />
         </SettingRow>
