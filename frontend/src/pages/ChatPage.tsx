@@ -421,6 +421,7 @@ export function ChatPage() {
   const renderPrimaryPane = (leafId: string) => (
     <div
       key={leafId}
+      data-chat-chrome=""
       onMouseDown={() => setFocusedPaneId(leafId)}
       className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950"
     >
