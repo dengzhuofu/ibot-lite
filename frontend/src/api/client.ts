@@ -600,6 +600,7 @@ export type StreamEvent =
     }
   | { type: 'delta'; content: string }
   | { type: 'reasoning'; content: string }
+  | { type: 'title'; chat_id: string | null; title: string }
   | { type: 'usage'; usage: Record<string, number> }
   | { type: 'error'; message: string }
   | { type: 'done'; usage?: Record<string, number>; sources?: ChatSource[] };

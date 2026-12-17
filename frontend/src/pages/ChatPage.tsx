@@ -224,6 +224,10 @@ export function ChatPage() {
                 : m
             )
           );
+        } else if (ev.type === 'title') {
+          if (ev.chat_id && ev.title) {
+            setActiveChatMeta(ev.chat_id, ev.title);
+          }
         } else if (ev.type === 'usage') {
           setMessages((prev) =>
             prev.map((m) => (m.id === realAssistantId ? { ...m, usage: ev.usage } : m))

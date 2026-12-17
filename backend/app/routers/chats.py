@@ -17,13 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access import get_user_group_ids, has_access
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.security import get_verified_user
-from app.models.auth import User
+from app.models.auth import SystemConfig, User
 from app.models.base import epoch_now
 from app.models.chat import Chat, ChatMessage, Folder, SharedChat
 from app.models.extensions import McpServer, ToolRecord
 from app.services.chat_engine import (
     build_enriched_system_prompt,
     compact_conversation_messages,
+    complete_once,
     resolve_upstream_target,
     stream_openai_completion,
 )
@@ -644,6 +645,7 @@ async def stream_chat_completion(
 ):
     now = epoch_now()
     chat: Chat | None = None
+    is_new_chat = False
     user_msg_id = str(uuid.uuid4())
     assistant_msg_id = str(uuid.uuid4())
 
@@ -653,6 +655,7 @@ async def stream_chat_completion(
                 await db.execute(select(Chat).where(Chat.id == body.chat_id, Chat.user_id == user.id))
             ).scalar_one_or_none()
         if chat is None:
+            is_new_chat = True
             title = body.prompt.strip().splitlines()[0][:60] or "New Chat"
             chat = Chat(
                 user_id=user.id,
@@ -1170,6 +1173,67 @@ async def stream_chat_completion(
                     msg_row.done = True
                     msg_row.updated_at = epoch_now()
                     await save_db.commit()
+
+                # Auto-generate concise summarized title for brand-new conversations
+                if is_new_chat and conn is not None and full_content.strip():
+                    try:
+                        iface_row = (
+                            await save_db.execute(
+                                select(SystemConfig).where(SystemConfig.key == "interface_settings")
+                            )
+                        ).scalar_one_or_none()
+                        iface_cfg = (
+                            iface_row.value
+                            if iface_row and isinstance(iface_row.value, dict)
+                            else {}
+                        )
+                        if iface_cfg.get("enable_title_generation", True) is not False:
+                            custom_tpl = str(iface_cfg.get("title_generation_prompt") or "").strip()
+                            user_snippet = body.prompt.strip()[:400]
+                            asst_snippet = full_content.strip()[:500]
+                            if custom_tpl:
+                                title_prompt = custom_tpl.replace(
+                                    "{{MESSAGES:END:2}}",
+                                    f"User: {user_snippet}\nAssistant: {asst_snippet}",
+                                )
+                            else:
+                                title_prompt = (
+                                    "Summarize the following conversation into a short, concise title "
+                                    "(4 to 12 words, or 4 to 14 Chinese characters) in the SAME language as the user. "
+                                    "Return ONLY the plain title text with no quotes, no markdown, no prefixes, and no trailing punctuation.\n\n"
+                                    f"User: {user_snippet}\nAssistant: {asst_snippet}"
+                                )
+                            raw_title, _ = await complete_once(
+                                save_db,
+                                body.model_id,
+                                [{"role": "user", "content": title_prompt}],
+                                params={"max_tokens": 48, "temperature": 0.2},
+                            )
+                            cleaned_title = (
+                                re.sub(r"<think>[\s\S]*?</think>", "", raw_title or "")
+                                .strip()
+                                .splitlines()[0]
+                                if (raw_title or "").strip()
+                                else ""
+                            )
+                            cleaned_title = cleaned_title.strip(" \"'`#*：:。.!！?？-—")[:60]
+                            if cleaned_title and not cleaned_title.startswith("[Error:"):
+                                chat_row = (
+                                    await save_db.execute(select(Chat).where(Chat.id == chat_id_out))
+                                ).scalar_one_or_none()
+                                if chat_row is not None:
+                                    chat_row.title = cleaned_title
+                                    chat_row.updated_at = epoch_now()
+                                    await save_db.commit()
+                                    yield sse(
+                                        {
+                                            "type": "title",
+                                            "chat_id": chat_id_out,
+                                            "title": cleaned_title,
+                                        }
+                                    )
+                    except Exception:
+                        pass
 
                 # Async fire-and-forget Langfuse trace sync
                 try:
