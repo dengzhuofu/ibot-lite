@@ -8,6 +8,7 @@ import { ChatTelemetryBar } from '@/components/chat/ChatTelemetryBar';
 import { MessageInput, type AttachmentItem } from '@/components/chat/MessageInput';
 import { Messages } from '@/components/chat/Messages';
 import { Placeholder } from '@/components/chat/Placeholder';
+import { SplitChatPane } from '@/components/chat/SplitChatPane';
 import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
@@ -42,10 +43,51 @@ export function ChatPage() {
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
+  const [splitMode, setSplitMode] = useState<'none' | 'right' | 'down'>('none');
+  const [splitKey, setSplitKey] = useState(0);
+  const [splitRatio, setSplitRatio] = useState(50);
 
   const abortRef = useRef<AbortController | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Split pane keyboard shortcuts: Ctrl+D (Split Right), Ctrl+Shift+D (Split Down)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setSplitMode('down');
+        } else {
+          setSplitMode('right');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const startSplitResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const container = splitContainerRef.current;
+    if (!container) return;
+    const onMove = (ev: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      const pct =
+        splitMode === 'right'
+          ? ((ev.clientX - rect.left) / rect.width) * 100
+          : ((ev.clientY - rect.top) / rect.height) * 100;
+      setSplitRatio(Math.min(75, Math.max(25, pct)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   useEffect(() => {
     if (routeChatId) {
@@ -285,12 +327,37 @@ export function ChatPage() {
           newChat();
           navigate('/');
         }}
+        splitMode={splitMode}
+        onSplitRight={() => setSplitMode('right')}
+        onSplitDown={() => setSplitMode('down')}
+        onReplaceWithNew={() => {
+          if (splitMode !== 'none') {
+            setSplitKey((k) => k + 1);
+          } else {
+            newChat();
+            navigate('/');
+          }
+        }}
+        onCloseSplit={() => setSplitMode('none')}
       />
 
       <div
-        id="chat-pane"
-        className="relative z-10 flex flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900"
+        ref={splitContainerRef}
+        className={`relative z-10 flex min-h-0 flex-auto overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900 ${
+          splitMode === 'down' ? 'flex-col' : 'flex-row'
+        }`}
       >
+        <div
+          id="chat-pane"
+          style={
+            splitMode === 'right'
+              ? { width: `${splitRatio}%`, flex: 'none' }
+              : splitMode === 'down'
+                ? { height: `${splitRatio}%`, flex: 'none' }
+                : undefined
+          }
+          className="relative flex min-h-0 min-w-0 flex-auto flex-col overflow-hidden"
+        >
         {messages.length === 0 ? (
           <div className="flex-1 overflow-y-auto">
             <Placeholder {...composerProps} />
@@ -347,6 +414,26 @@ export function ChatPage() {
                 {showTelemetry && <ChatTelemetryBar messages={messages} />}
               </div>
             </div>
+          </>
+        )}
+        </div>
+
+        {splitMode !== 'none' && (
+          <>
+            <div
+              onPointerDown={startSplitResize}
+              role="separator"
+              aria-orientation={splitMode === 'right' ? 'vertical' : 'horizontal'}
+              className={`shrink-0 bg-black/[0.06] transition-colors hover:bg-[#0e385f]/35 dark:bg-white/[0.08] dark:hover:bg-[#2a689e]/60 ${
+                splitMode === 'right' ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize'
+              }`}
+            />
+            <SplitChatPane
+              key={splitKey}
+              mode={splitMode}
+              onToggleMode={() => setSplitMode((m) => (m === 'right' ? 'down' : 'right'))}
+              onClose={() => setSplitMode('none')}
+            />
           </>
         )}
       </div>
