@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Search,
   Share2,
   Trash2,
   X,
@@ -18,7 +19,6 @@ import { api, streamChatCompletion, type ChatMessageItem } from '@/api/client';
 import { ChatTelemetryBar } from '@/components/chat/ChatTelemetryBar';
 import { MessageInput, type AttachmentItem } from '@/components/chat/MessageInput';
 import { Messages } from '@/components/chat/Messages';
-import { Placeholder } from '@/components/chat/Placeholder';
 import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
@@ -54,6 +54,8 @@ export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatP
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyExpanded, setHistoryExpanded] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
@@ -62,6 +64,43 @@ export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatP
   const folderName = currentChat?.folder_id
     ? folders.find((f) => f.id === currentChat.folder_id)?.name
     : null;
+
+  const folderNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of folders) map.set(f.id, f.name);
+    return map;
+  }, [folders]);
+
+  const filteredHistory = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    if (!q) return chats;
+    return chats.filter((c) => {
+      const fName = c.folder_id ? folderNameMap.get(c.folder_id) || '' : '';
+      return (
+        (c.title || '').toLowerCase().includes(q) ||
+        fName.toLowerCase().includes(q) ||
+        (c.model_id || '').toLowerCase().includes(q)
+      );
+    });
+  }, [chats, historyQuery, folderNameMap]);
+
+  const INITIAL_HISTORY_COUNT = 5;
+  const visibleHistory =
+    historyQuery.trim() || historyExpanded
+      ? filteredHistory
+      : filteredHistory.slice(0, INITIAL_HISTORY_COUNT);
+  const hiddenHistoryCount = Math.max(0, filteredHistory.length - visibleHistory.length);
+
+  const openHistoryChat = async (id: string) => {
+    try {
+      const detail = await api.getChat(id);
+      setPaneChatId(detail.id);
+      setPaneTitle(detail.title || '');
+      setMessages(detail.messages || []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   useEffect(() => {
     if (!menuOpen) {
@@ -542,8 +581,87 @@ export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatP
       {/* Identical White Canvas Body */}
       <div className="relative z-10 flex min-h-0 flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white dark:border-white/[0.06] dark:bg-gray-900">
         {messages.length === 0 ? (
-          <div className="flex-1 overflow-y-auto">
-            <Placeholder {...composerProps} />
+          <div className="scrollbar-hidden flex-1 overflow-y-auto px-5 py-6">
+            <div className="mx-auto w-full max-w-[36rem] space-y-6">
+              {/* Composer */}
+              <MessageInput {...composerProps} isEmptyStage={true} />
+
+              {/* Conversation History */}
+              <div className="space-y-3">
+                <h2 className="px-0.5 text-[14px] font-medium text-gray-900 dark:text-gray-100">
+                  {isZh ? '历史对话' : 'Conversation History'}
+                </h2>
+
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-3.5 size-3.5 text-gray-400" />
+                  <input
+                    value={historyQuery}
+                    onChange={(e) => setHistoryQuery(e.target.value)}
+                    placeholder={isZh ? '搜索历史对话...' : 'Search conversations...'}
+                    className="h-9 w-full rounded-full bg-black/[0.04] pr-4 pl-9 text-xs text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:bg-black/[0.06] dark:bg-white/[0.06] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:bg-white/[0.09]"
+                  />
+                </div>
+
+                {visibleHistory.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-gray-400 dark:text-gray-500">
+                    {historyQuery.trim()
+                      ? isZh
+                        ? '未找到匹配的历史对话'
+                        : 'No matching conversations'
+                      : isZh
+                        ? '暂无历史对话'
+                        : 'No conversation history yet'}
+                  </div>
+                ) : (
+                  <div className="space-y-0.5">
+                    {visibleHistory.map((item) => {
+                      const subLabel =
+                        (item.folder_id && folderNameMap.get(item.folder_id)) ||
+                        item.model_id ||
+                        'iBot';
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => openHistoryChat(item.id)}
+                          className="flex w-full flex-col rounded-xl px-2.5 py-2 text-left transition hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        >
+                          <span className="truncate text-[13.5px] font-normal text-gray-900 dark:text-gray-100">
+                            {item.title || (isZh ? '新对话' : 'New Chat')}
+                          </span>
+                          <span className="mt-0.5 truncate text-[11.5px] text-gray-400 dark:text-gray-500">
+                            {subLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {!historyQuery.trim() && filteredHistory.length > INITIAL_HISTORY_COUNT && (
+                      <button
+                        type="button"
+                        onClick={() => setHistoryExpanded((v) => !v)}
+                        className="mt-1 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-gray-500 transition hover:bg-black/[0.04] hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-200"
+                      >
+                        <ChevronDown
+                          className={`size-3.5 transition-transform duration-150 ${
+                            historyExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                        <span>
+                          {historyExpanded
+                            ? isZh
+                              ? '收起'
+                              : 'Show less'
+                            : isZh
+                              ? `查看更多（还有 ${hiddenHistoryCount} 条）`
+                              : `Show more (${hiddenHistoryCount} more)`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         ) : (
           <>
