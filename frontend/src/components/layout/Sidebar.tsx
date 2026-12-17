@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { notifyUpdated } from '@/utils/notify';
 import {
   api,
   type ChatSummary,
@@ -161,7 +162,7 @@ export function Sidebar() {
     readJsonStorage<Record<string, boolean>>('ibot_sb_collapsed_groups', {})
   );
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
-  const [dragOverZone, setDragOverZone] = useState<'pinned' | 'chats' | null>(null);
+  const [dragOverZone, setDragOverZone] = useState<'pinned' | 'chats' | 'agents' | null>(null);
 
   // Portal-anchored menus (chat row, folder row, chats header)
   const [chatMenuState, setChatMenuState] = useState<{
@@ -970,9 +971,46 @@ export function Sidebar() {
 
             {/* Scrollable Sections matching 01_home_newchat.png (quiet headers, no noisy left chevrons) */}
             <div className="scrollbar-hidden flex-1 space-y-3 overflow-y-auto px-2.5 pt-2 pb-3">
-              {/* Agents */}
+              {/* Agents (draggable into Agent Groups; drop here to ungroup) */}
               {sidebarAgents.length > 0 && (
-                <div>
+                <div
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('text/ibot-sb-model-id')) {
+                      e.preventDefault();
+                      setDragOverZone('agents');
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverZone((z) => (z === 'agents' ? null : z));
+                    }
+                  }}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    setDragOverZone(null);
+                    const dragModelId = e.dataTransfer.getData('text/ibot-sb-model-id');
+                    if (dragModelId) {
+                      const targetModel = models.find((x) => x.id === dragModelId);
+                      if (targetModel && targetModel.group_id) {
+                        try {
+                          await api.upsertModel({ ...targetModel, group_id: null });
+                          await loadWorkspaceMeta();
+                          notifyUpdated(
+                            isZh,
+                            isZh
+                              ? `已将“${targetModel.name}”移出分组`
+                              : `Removed "${targetModel.name}" from group`
+                          );
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : 'Move failed');
+                        }
+                      }
+                    }
+                  }}
+                  className={`rounded-xl transition ${
+                    dragOverZone === 'agents' ? 'bg-[#0e385f]/[0.06] ring-1 ring-[#0e385f]/25' : ''
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => setAgentsExpanded((v) => !v)}
@@ -987,7 +1025,13 @@ export function Sidebar() {
                         return (
                           <div
                             key={agent.id}
-                            className="group/sbagent flex items-center gap-1 rounded-xl pr-1 transition hover:bg-gray-100 dark:hover:bg-gray-900"
+                            draggable
+                            onDragStart={(e) => {
+                              e.stopPropagation();
+                              e.dataTransfer.setData('text/ibot-sb-model-id', agent.id);
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            className="group/sbagent flex cursor-grab items-center gap-1 rounded-xl pr-1 transition hover:bg-gray-100 active:cursor-grabbing dark:hover:bg-gray-900"
                           >
                             <button
                               type="button"
@@ -1001,6 +1045,7 @@ export function Sidebar() {
                               <img
                                 src={agent.profile_image_url || '/ibot-avatar.png'}
                                 alt=""
+                                draggable={false}
                                 className="size-4.5 shrink-0 rounded-full object-cover"
                               />
                               <span className="truncate">{agent.name}</span>
@@ -1056,8 +1101,10 @@ export function Sidebar() {
                               e.preventDefault();
                               setSbDragOverModelGroup(grp.id);
                             }}
-                            onDragLeave={() => {
-                              if (sbDragOverModelGroup === grp.id) setSbDragOverModelGroup(null);
+                            onDragLeave={(e) => {
+                              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                                if (sbDragOverModelGroup === grp.id) setSbDragOverModelGroup(null);
+                              }
                             }}
                             onDrop={async (e) => {
                               e.preventDefault();
@@ -1081,7 +1128,21 @@ export function Sidebar() {
                                 if (targetModel && targetModel.group_id !== grp.id) {
                                   try {
                                     await api.upsertModel({ ...targetModel, group_id: grp.id });
+                                    setCollapsedGroupKeys((prev) => {
+                                      const next = { ...prev, [menuKey]: false };
+                                      localStorage.setItem(
+                                        'ibot_sb_collapsed_groups',
+                                        JSON.stringify(next)
+                                      );
+                                      return next;
+                                    });
                                     await loadWorkspaceMeta();
+                                    notifyUpdated(
+                                      isZh,
+                                      isZh
+                                        ? `已将“${targetModel.name}”移入“${grp.name}”`
+                                        : `Moved "${targetModel.name}" to "${grp.name}"`
+                                    );
                                   } catch (err) {
                                     toast.error(err instanceof Error ? err.message : 'Move failed');
                                   }
