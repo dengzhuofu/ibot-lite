@@ -820,11 +820,11 @@ export function Sidebar() {
           />
         </aside>
       ) : (
-        <div className="flex h-full shrink-0">
+        <div className="relative flex h-full shrink-0">
           <aside
             id="sidebar"
             style={{ width: sidebarWidth }}
-            className="relative flex h-full shrink-0 flex-col border-e border-gray-50 bg-gray-50 text-[0.9375rem] leading-5 text-gray-700 select-none dark:border-gray-850/30 dark:bg-gray-950 dark:text-gray-300"
+            className="relative flex h-full shrink-0 flex-col bg-gray-50 text-[0.9375rem] leading-5 text-gray-700 select-none dark:bg-gray-950 dark:text-gray-300"
           >
             {/* Header: Two-tone iBot Wordmark + Inbox + Collapse */}
             <div className="sidebar sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between px-2.5">
@@ -1857,16 +1857,15 @@ export function Sidebar() {
                 onClose={() => setUserMenuOpen(false)}
               />
             </div>
+            {/* Resizer overlay (no layout gap between sidebar and main chrome) */}
+            <div
+              id="sidebar-resizer"
+              onPointerDown={startResize}
+              role="separator"
+              aria-orientation="vertical"
+              className="absolute inset-y-0 right-0 z-20 w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-black/[0.08] dark:hover:bg-white/[0.12]"
+            />
           </aside>
-
-          {/* Resizer */}
-          <div
-            id="sidebar-resizer"
-            onPointerDown={startResize}
-            role="separator"
-            aria-orientation="vertical"
-            className="relative z-20 w-[3px] cursor-col-resize border-r border-gray-50 bg-transparent transition hover:border-gray-200 dark:border-gray-850/30 dark:hover:border-gray-800"
-          />
         </div>
       )}
 

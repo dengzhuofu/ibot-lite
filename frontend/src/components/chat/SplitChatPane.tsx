@@ -349,11 +349,15 @@ export function SplitChatPane({
 
   return (
     <div
+      data-chat-chrome=""
       onMouseDown={onFocus}
       className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950"
     >
       {/* Symmetrical Top Bar matching ChatNavbar (folder / Title  ...  ⋮  ×) */}
-      <nav className="sticky top-0 z-30 flex h-12 w-full shrink-0 items-center bg-gray-50 px-4 dark:bg-gray-950">
+      <nav
+        data-chat-topbar=""
+        className="sticky top-0 z-30 flex h-12 w-full shrink-0 items-center bg-gray-50 px-4 dark:bg-gray-950"
+      >
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center text-[13.5px] font-normal">
             {folderName && (
