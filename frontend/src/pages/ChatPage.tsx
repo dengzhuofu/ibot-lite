@@ -8,10 +8,82 @@ import { ChatTelemetryBar } from '@/components/chat/ChatTelemetryBar';
 import { MessageInput, type AttachmentItem } from '@/components/chat/MessageInput';
 import { Messages } from '@/components/chat/Messages';
 import { Placeholder } from '@/components/chat/Placeholder';
-import { SplitChatPane } from '@/components/chat/SplitChatPane';
+import { clearSplitPaneSnapshot, SplitChatPane } from '@/components/chat/SplitChatPane';
 import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
+
+type SplitDirection = 'right' | 'down';
+type SplitNode =
+  | { type: 'leaf'; id: string; isPrimary?: boolean }
+  | {
+      type: 'split';
+      id: string;
+      direction: SplitDirection;
+      ratio: number;
+      first: SplitNode;
+      second: SplitNode;
+    };
+
+function countLeaves(node: SplitNode): number {
+  return node.type === 'leaf' ? 1 : countLeaves(node.first) + countLeaves(node.second);
+}
+
+function findFirstLeafId(node: SplitNode): string {
+  return node.type === 'leaf' ? node.id : findFirstLeafId(node.first);
+}
+
+function hasLeaf(node: SplitNode, id: string): boolean {
+  if (node.type === 'leaf') return node.id === id;
+  return hasLeaf(node.first, id) || hasLeaf(node.second, id);
+}
+
+function splitLeafNode(
+  node: SplitNode,
+  targetLeafId: string,
+  direction: SplitDirection,
+  newLeafId: string,
+  splitId: string
+): SplitNode {
+  if (node.type === 'leaf') {
+    if (node.id !== targetLeafId) return node;
+    return {
+      type: 'split',
+      id: splitId,
+      direction,
+      ratio: 50,
+      first: node,
+      second: { type: 'leaf', id: newLeafId },
+    };
+  }
+  return {
+    ...node,
+    first: splitLeafNode(node.first, targetLeafId, direction, newLeafId, splitId),
+    second: splitLeafNode(node.second, targetLeafId, direction, newLeafId, splitId),
+  };
+}
+
+function closeLeafNode(node: SplitNode, targetLeafId: string): SplitNode | null {
+  if (node.type === 'leaf') {
+    return node.id === targetLeafId ? null : node;
+  }
+  const nextFirst = closeLeafNode(node.first, targetLeafId);
+  const nextSecond = closeLeafNode(node.second, targetLeafId);
+  if (!nextFirst && !nextSecond) return null;
+  if (!nextFirst) return nextSecond;
+  if (!nextSecond) return nextFirst;
+  return { ...node, first: nextFirst, second: nextSecond };
+}
+
+function updateSplitRatio(node: SplitNode, splitId: string, ratio: number): SplitNode {
+  if (node.type === 'leaf') return node;
+  if (node.id === splitId) return { ...node, ratio };
+  return {
+    ...node,
+    first: updateSplitRatio(node.first, splitId, ratio),
+    second: updateSplitRatio(node.second, splitId, ratio),
+  };
+}
 
 export function ChatPage() {
   const { chatId: routeChatId } = useParams<{ chatId?: string }>();
@@ -43,42 +115,73 @@ export function ChatPage() {
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
-  const [splitMode, setSplitMode] = useState<'none' | 'right' | 'down'>('none');
-  const [splitRatio, setSplitRatio] = useState(50);
+  const [layoutTree, setLayoutTree] = useState<SplitNode>({
+    type: 'leaf',
+    id: 'primary',
+    isPrimary: true,
+  });
+  const [focusedPaneId, setFocusedPaneId] = useState<string>('primary');
 
   const abortRef = useRef<AbortController | null>(null);
-  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const paneCounterRef = useRef(1);
 
-  // Split pane keyboard shortcuts: Ctrl+D (Split Right), Ctrl+Shift+D (Split Down)
+  const leafCount = countLeaves(layoutTree);
+
+  const handleSplitLeaf = (targetLeafId: string, direction: SplitDirection) => {
+    const seq = paneCounterRef.current++;
+    const newLeafId = `pane-${seq}-${Date.now()}`;
+    const splitId = `split-${seq}-${Date.now()}`;
+    setLayoutTree((prev) => {
+      const effectiveTarget = hasLeaf(prev, targetLeafId) ? targetLeafId : findFirstLeafId(prev);
+      return splitLeafNode(prev, effectiveTarget, direction, newLeafId, splitId);
+    });
+    setFocusedPaneId(newLeafId);
+  };
+
+  const handleCloseLeaf = (targetLeafId: string) => {
+    clearSplitPaneSnapshot(targetLeafId);
+    setLayoutTree((prev) => {
+      if (countLeaves(prev) <= 1) return prev;
+      const next = closeLeafNode(prev, targetLeafId);
+      if (!next) return { type: 'leaf', id: 'primary', isPrimary: true };
+      if (focusedPaneId === targetLeafId) {
+        setFocusedPaneId(findFirstLeafId(next));
+      }
+      return next;
+    });
+  };
+
+  // Split pane keyboard shortcuts: Ctrl+D (Split Right), Ctrl+Shift+D (Split Down) on focused pane
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        if (e.shiftKey) {
-          setSplitMode('down');
-        } else {
-          setSplitMode('right');
-        }
+        handleSplitLeaf(focusedPaneId, e.shiftKey ? 'down' : 'right');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [focusedPaneId]);
 
-  const startSplitResize = (e: React.PointerEvent) => {
+  const startSplitResize = (
+    splitId: string,
+    direction: SplitDirection,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
     e.preventDefault();
-    const container = splitContainerRef.current;
+    const container = e.currentTarget.parentElement;
     if (!container) return;
     const onMove = (ev: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       const pct =
-        splitMode === 'right'
+        direction === 'right'
           ? ((ev.clientX - rect.left) / rect.width) * 100
           : ((ev.clientY - rect.top) / rect.height) * 100;
-      setSplitRatio(Math.min(75, Math.max(25, pct)));
+      const clamped = Math.min(82, Math.max(18, pct));
+      setLayoutTree((prev) => updateSplitRatio(prev, splitId, clamped));
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -315,49 +418,36 @@ export function ChatPage() {
     onChangeWebEngine: setWebEngine,
   };
 
-  return (
+  const renderPrimaryPane = (leafId: string) => (
     <div
-      ref={splitContainerRef}
-      data-chat-chrome=""
-      className={`relative flex h-full min-h-0 w-full overflow-hidden bg-gray-50 dark:bg-gray-950 ${
-        splitMode === 'down' ? 'flex-col' : 'flex-row'
-      }`}
+      key={leafId}
+      onMouseDown={() => setFocusedPaneId(leafId)}
+      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950"
     >
-      {/* Primary Pane (includes its own full top bar + white canvas) */}
-      <div
-        style={
-          splitMode === 'right'
-            ? { width: `${splitRatio}%`, flex: 'none' }
-            : splitMode === 'down'
-              ? { height: `${splitRatio}%`, flex: 'none' }
-              : undefined
-        }
-        className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-      >
-        <ChatNavbar
-          messages={messages}
-          onSaveTempChat={async () => {
-            setTemporaryChat(false);
-            toast.success(t('chat.persistentMode'));
-          }}
-          onResetNewChat={() => {
-            newChat();
-            navigate('/');
-          }}
-          splitMode={splitMode}
-          onSplitRight={() => setSplitMode('right')}
-          onSplitDown={() => setSplitMode('down')}
-          onReplaceWithNew={() => {
-            newChat();
-            navigate('/');
-          }}
-          onCloseSplit={() => setSplitMode('none')}
-        />
+      <ChatNavbar
+        messages={messages}
+        onSaveTempChat={async () => {
+          setTemporaryChat(false);
+          toast.success(t('chat.persistentMode'));
+        }}
+        onResetNewChat={() => {
+          newChat();
+          navigate('/');
+        }}
+        splitMode={leafCount > 1 ? 'right' : 'none'}
+        onSplitRight={() => handleSplitLeaf(leafId, 'right')}
+        onSplitDown={() => handleSplitLeaf(leafId, 'down')}
+        onReplaceWithNew={() => {
+          newChat();
+          navigate('/');
+        }}
+        onCloseSplit={() => handleCloseLeaf(leafId)}
+      />
 
-        <div
-          id="chat-pane"
-          className="relative z-10 flex min-h-0 flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900"
-        >
+      <div
+        id="chat-pane"
+        className="relative z-10 flex min-h-0 flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900"
+      >
         {messages.length === 0 ? (
           <div className="flex-1 overflow-y-auto">
             <Placeholder {...composerProps} />
@@ -416,26 +506,65 @@ export function ChatPage() {
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+
+  const renderSplitNode = (node: SplitNode): React.ReactNode => {
+    if (node.type === 'leaf') {
+      if (node.isPrimary) return renderPrimaryPane(node.id);
+      return (
+        <SplitChatPane
+          key={node.id}
+          paneId={node.id}
+          showClose={leafCount > 1}
+          onFocus={() => setFocusedPaneId(node.id)}
+          onSplitRight={() => handleSplitLeaf(node.id, 'right')}
+          onSplitDown={() => handleSplitLeaf(node.id, 'down')}
+          onClose={() => handleCloseLeaf(node.id)}
+        />
+      );
+    }
+
+    const isHorizontal = node.direction === 'right';
+    return (
+      <div
+        key={node.id}
+        className={`flex h-full min-h-0 min-w-0 flex-1 overflow-hidden ${
+          isHorizontal ? 'flex-row' : 'flex-col'
+        }`}
+      >
+        <div
+          style={
+            isHorizontal
+              ? { width: `${node.ratio}%`, flex: 'none' }
+              : { height: `${node.ratio}%`, flex: 'none' }
+          }
+          className="flex min-h-0 min-w-0 overflow-hidden"
+        >
+          {renderSplitNode(node.first)}
+        </div>
+        <div
+          onPointerDown={(e) => startSplitResize(node.id, node.direction, e)}
+          role="separator"
+          aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
+          className={`shrink-0 bg-black/[0.06] transition-colors hover:bg-[#0e385f]/35 dark:bg-white/[0.08] dark:hover:bg-[#2a689e]/60 ${
+            isHorizontal ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize'
+          }`}
+        />
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {renderSplitNode(node.second)}
         </div>
       </div>
+    );
+  };
 
-      {splitMode !== 'none' && (
-        <>
-          <div
-            onPointerDown={startSplitResize}
-            role="separator"
-            aria-orientation={splitMode === 'right' ? 'vertical' : 'horizontal'}
-            className={`shrink-0 bg-black/[0.06] transition-colors hover:bg-[#0e385f]/35 dark:bg-white/[0.08] dark:hover:bg-[#2a689e]/60 ${
-              splitMode === 'right' ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize'
-            }`}
-          />
-          <SplitChatPane
-            onSplitRight={() => setSplitMode('right')}
-            onSplitDown={() => setSplitMode('down')}
-            onClose={() => setSplitMode('none')}
-          />
-        </>
-      )}
+  return (
+    <div
+      data-chat-chrome=""
+      className="relative flex h-full min-h-0 w-full overflow-hidden bg-gray-50 dark:bg-gray-950"
+    >
+      {renderSplitNode(layoutTree)}
     </div>
   );
 }

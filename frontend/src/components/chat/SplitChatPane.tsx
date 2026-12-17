@@ -23,28 +23,52 @@ import { useAuthStore } from '@/stores/auth';
 import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
 
+interface PaneSnapshot {
+  chatId: string | null;
+  title: string;
+  messages: ChatMessageItem[];
+  prompt: string;
+}
+
+const paneSnapshotCache = new Map<string, PaneSnapshot>();
+
+export function clearSplitPaneSnapshot(paneId: string) {
+  paneSnapshotCache.delete(paneId);
+}
+
 interface SplitChatPaneProps {
+  paneId: string;
+  showClose?: boolean;
+  onFocus?: () => void;
   onSplitRight: () => void;
   onSplitDown: () => void;
   onClose: () => void;
 }
 
-export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatPaneProps) {
+export function SplitChatPane({
+  paneId,
+  showClose = true,
+  onFocus,
+  onSplitRight,
+  onSplitDown,
+  onClose,
+}: SplitChatPaneProps) {
   const { config } = useAuthStore();
   const { chats, folders, selectedModelId, refreshChats } = useChatStore();
   const { temporaryChat, locale, t } = useUiStore();
   const isZh = locale === 'zh-CN';
   const showTelemetry = config?.features?.chat_telemetry !== false;
 
-  const [paneChatId, setPaneChatId] = useState<string | null>(null);
-  const [paneTitle, setPaneTitle] = useState('');
+  const cached = paneSnapshotCache.get(paneId);
+  const [paneChatId, setPaneChatId] = useState<string | null>(cached?.chatId ?? null);
+  const [paneTitle, setPaneTitle] = useState(cached?.title ?? '');
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [splitSubOpen, setSplitSubOpen] = useState(false);
 
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [prompt, setPrompt] = useState('');
+  const [messages, setMessages] = useState<ChatMessageItem[]>(cached?.messages ?? []);
+  const [prompt, setPrompt] = useState(cached?.prompt ?? '');
   const [streaming, setStreaming] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [webEngine, setWebEngine] = useState<'tavily' | 'searxng'>('tavily');
@@ -120,6 +144,15 @@ export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatP
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages.length, streaming]);
+
+  useEffect(() => {
+    paneSnapshotCache.set(paneId, {
+      chatId: paneChatId,
+      title: paneTitle,
+      messages,
+      prompt,
+    });
+  }, [paneId, paneChatId, paneTitle, messages, prompt]);
 
   useEffect(() => {
     return () => {
@@ -343,7 +376,10 @@ export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatP
   };
 
   return (
-    <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950">
+    <div
+      onMouseDown={onFocus}
+      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950"
+    >
       {/* Symmetrical Top Bar matching ChatNavbar (folder / Title  ...  ⋮  ×) */}
       <nav className="sticky top-0 z-30 flex h-12 w-full shrink-0 items-center bg-gray-50 px-4 dark:bg-gray-950">
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
@@ -565,15 +601,17 @@ export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatP
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              title={isZh ? '关闭此分屏' : 'Close pane'}
-              aria-label={isZh ? '关闭此分屏' : 'Close pane'}
-              className="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-850 dark:hover:text-gray-100"
-            >
-              <X className="size-4" strokeWidth={1.6} />
-            </button>
+            {showClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                title={isZh ? '关闭此分屏' : 'Close pane'}
+                aria-label={isZh ? '关闭此分屏' : 'Close pane'}
+                className="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-850 dark:hover:text-gray-100"
+              >
+                <X className="size-4" strokeWidth={1.6} />
+              </button>
+            )}
           </div>
         </div>
       </nav>
