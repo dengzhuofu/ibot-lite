@@ -95,13 +95,32 @@ async def _query_upstream_models(
             if allow_set and raw_id not in allow_set:
                 continue
             final_id = f"{prefix}.{raw_id}" if prefix else raw_id
-            models.append(
-                {
-                    "id": final_id,
-                    "name": str(item.get("name") or final_id),
-                    "owned_by": str(item.get("owned_by") or name or provider_type),
-                }
-            )
+            # Extract context window length when exposed by vLLM / llama.cpp / LiteLLM / OpenRouter
+            ctx_len: int | None = None
+            for k in (
+                "max_model_len",
+                "context_length",
+                "context_window",
+                "max_context_length",
+                "input_token_limit",
+                "n_ctx",
+            ):
+                val = item.get(k)
+                if isinstance(val, (int, float)) and val > 0:
+                    ctx_len = int(val)
+                    break
+            if ctx_len is None and isinstance(item.get("meta"), dict):
+                n_ctx_train = item["meta"].get("n_ctx_train") or item["meta"].get("n_ctx")
+                if isinstance(n_ctx_train, (int, float)) and n_ctx_train > 0:
+                    ctx_len = int(n_ctx_train)
+            entry: dict = {
+                "id": final_id,
+                "name": str(item.get("name") or final_id),
+                "owned_by": str(item.get("owned_by") or name or provider_type),
+            }
+            if ctx_len is not None:
+                entry["context_length"] = ctx_len
+            models.append(entry)
     return models
 
 

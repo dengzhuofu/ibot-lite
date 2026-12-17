@@ -810,12 +810,38 @@ async def stream_chat_completion(
     tools_tokens_est = (
         _est_tokens(json.dumps(openai_tools, ensure_ascii=False)) if openai_tools else 0
     )
-    context_window = int(
-        merged_params.get("num_ctx")
-        or merged_params.get("context_length")
-        or merged_params.get("max_context_tokens")
-        or 131072
-    )
+    def _resolve_context_window() -> int:
+        # 1. Explicit model parameter override
+        for k in ("num_ctx", "context_length", "max_context_tokens", "max_model_len"):
+            v = merged_params.get(k)
+            if isinstance(v, (int, float)) and v > 0:
+                return int(v)
+        # 2. Upstream /v1/models cached metadata (vLLM max_model_len, llama.cpp n_ctx_train, etc.)
+        if conn and isinstance(conn.cached_models, list):
+            targets = {str(upstream_model or "").strip(), str(body.model_id or "").strip()}
+            for cm in conn.cached_models:
+                if not isinstance(cm, dict):
+                    continue
+                if str(cm.get("id") or "").strip() in targets:
+                    for k in ("context_length", "max_model_len", "context_window"):
+                        v = cm.get(k)
+                        if isinstance(v, (int, float)) and v > 0:
+                            return int(v)
+        # 3. Heuristic match by model family name
+        name_l = f"{upstream_model or ''} {body.model_id or ''}".lower()
+        if any(p in name_l for p in ("gemini-2", "gemini-1.5", "gpt-4.1", "1m", "minimax-text-01")):
+            return 1048576
+        if any(p in name_l for p in ("claude-3", "claude-4", "claude-sonnet", "claude-opus", "claude-haiku", "o1", "o3", "o4")):
+            return 200000
+        if any(p in name_l for p in ("qwen3", "qwen2.5", "qwen-plus", "qwen-max", "deepseek", "gpt-4o", "gpt-4-turbo", "gpt-5", "glm-4", "llama-3.1", "llama-3.2", "llama-3.3", "llama-4", "kimi", "128k")):
+            return 131072
+        if any(p in name_l for p in ("32k", "qwen2", "mixtral", "mistral", "gemma-2", "yi-")):
+            return 32768
+        if "gpt-3.5" in name_l or "16k" in name_l:
+            return 16384
+        return 131072
+
+    context_window = _resolve_context_window()
 
     def _extract_cached_tokens(u: dict[str, Any]) -> int:
         if not isinstance(u, dict):
@@ -852,6 +878,8 @@ async def stream_chat_completion(
         total_prompt_tokens = 0
         total_cached_tokens = 0
         total_completion_tokens = 0
+        last_step_prompt_tokens = 0
+        last_step_completion_tokens = 0
         total_model_ms = 0.0
         total_tool_ms = 0.0
         total_gen_sec = 0.0
@@ -929,6 +957,8 @@ async def stream_chat_completion(
             total_prompt_tokens += p_tok
             total_cached_tokens += min(cached_tok, p_tok)
             total_completion_tokens += c_tok
+            last_step_prompt_tokens = p_tok
+            last_step_completion_tokens = c_tok
 
             if had_error or not pending_calls or not tool_dispatch:
                 break
@@ -1005,6 +1035,18 @@ async def stream_chat_completion(
                     }
                 )
 
+        # Calibrate context breakdown against the real upstream prompt_tokens of the final step
+        est_prompt_sum = system_tokens_est + tools_tokens_est + messages_tokens_est
+        if last_step_prompt_tokens > 0 and est_prompt_sum > 0:
+            scale = last_step_prompt_tokens / est_prompt_sum
+            cal_sys = round(system_tokens_est * scale)
+            cal_tools = round(tools_tokens_est * scale)
+            cal_msgs = max(0, last_step_prompt_tokens - cal_sys - cal_tools) + last_step_completion_tokens
+        else:
+            cal_sys = system_tokens_est
+            cal_tools = tools_tokens_est
+            cal_msgs = messages_tokens_est + last_step_completion_tokens
+
         avg_ttft_ms = round(sum(ttft_samples) / len(ttft_samples), 1) if ttft_samples else round(total_model_ms, 1)
         tps = round(total_completion_tokens / total_gen_sec, 1) if total_gen_sec > 0 and total_completion_tokens > 0 else 0.0
         usage: dict[str, Any] = {
@@ -1018,9 +1060,9 @@ async def stream_chat_completion(
             "tool_time_ms": round(total_tool_ms, 1),
             "tps": tps,
             "context_window": context_window,
-            "system_tokens": system_tokens_est,
-            "tools_tokens": tools_tokens_est,
-            "messages_tokens": messages_tokens_est + total_completion_tokens,
+            "system_tokens": cal_sys,
+            "tools_tokens": cal_tools,
+            "messages_tokens": cal_msgs,
         }
         yield sse({"type": "usage", "usage": usage})
 
