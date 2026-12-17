@@ -1198,16 +1198,19 @@ async def stream_chat_completion(
                                 )
                             else:
                                 title_prompt = (
-                                    "Summarize the following conversation into a short, concise title "
-                                    "(4 to 12 words, or 4 to 14 Chinese characters) in the SAME language as the user. "
-                                    "Return ONLY the plain title text with no quotes, no markdown, no prefixes, and no trailing punctuation.\n\n"
+                                    "Generate an ultra-short topic title for this conversation in the SAME language as the user.\n"
+                                    "Strict rules:\n"
+                                    "- Chinese: 4 to 8 characters max (e.g. '报销流程咨询', 'SQL 查询优化', '日常问候').\n"
+                                    "- English: 2 to 5 words max (e.g. 'Expense Policy', 'SQL Query Tuning', 'Casual Greeting').\n"
+                                    "- Noun phrase only. No full sentences, no quotes, no prefixes, no markdown, no punctuation.\n"
+                                    "- Output ONLY the title text.\n\n"
                                     f"User: {user_snippet}\nAssistant: {asst_snippet}"
                                 )
                             raw_title, _ = await complete_once(
                                 save_db,
                                 body.model_id,
                                 [{"role": "user", "content": title_prompt}],
-                                params={"max_tokens": 48, "temperature": 0.2},
+                                params={"max_tokens": 24, "temperature": 0.1},
                             )
                             cleaned_title = (
                                 re.sub(r"<think>[\s\S]*?</think>", "", raw_title or "")
@@ -1216,7 +1219,24 @@ async def stream_chat_completion(
                                 if (raw_title or "").strip()
                                 else ""
                             )
-                            cleaned_title = cleaned_title.strip(" \"'`#*：:。.!！?？-—")[:60]
+                            cleaned_title = re.sub(
+                                r"^(?:标题|主题|总结|title|topic)\s*[:：]\s*",
+                                "",
+                                cleaned_title,
+                                flags=re.IGNORECASE,
+                            )
+                            cleaned_title = cleaned_title.strip(" \"'`#*《》【】[]()：:。.!！?？-—")
+                            # Keep concise head if model still appends a subtitle after colon/dash
+                            for sep in ("：", ":", " — ", " - "):
+                                if sep in cleaned_title:
+                                    head = cleaned_title.split(sep, 1)[0].strip()
+                                    if len(head) >= 4:
+                                        cleaned_title = head
+                                        break
+                            has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in cleaned_title)
+                            max_len = 16 if has_cjk else 36
+                            if len(cleaned_title) > max_len:
+                                cleaned_title = cleaned_title[:max_len].rstrip(" ,;-—")
                             if cleaned_title and not cleaned_title.startswith("[Error:"):
                                 chat_row = (
                                     await save_db.execute(select(Chat).where(Chat.id == chat_id_out))
