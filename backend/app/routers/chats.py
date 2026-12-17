@@ -40,6 +40,12 @@ class FolderPayload(BaseModel):
     is_expanded: bool = True
 
 
+class FolderUpdatePayload(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    is_expanded: bool | None = None
+
+
 class ChatCreatePayload(BaseModel):
     title: str = "New Chat"
     model_id: str | None = None
@@ -156,6 +162,29 @@ async def create_folder(
         updated_at=now,
     )
     db.add(f)
+    await db.commit()
+    return {"id": f.id, "name": f.name, "parent_id": f.parent_id, "is_expanded": f.is_expanded}
+
+
+@router.patch("/folders/{folder_id}")
+async def update_folder(
+    folder_id: str,
+    body: FolderUpdatePayload,
+    user: User = Depends(get_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    f = (
+        await db.execute(select(Folder).where(Folder.id == folder_id, Folder.user_id == user.id))
+    ).scalar_one_or_none()
+    if f is None:
+        raise HTTPException(status_code=404, detail="Folder not found.")
+    if body.name is not None and body.name.strip():
+        f.name = body.name.strip()
+    if body.description is not None:
+        f.description = body.description
+    if body.is_expanded is not None:
+        f.is_expanded = body.is_expanded
+    f.updated_at = epoch_now()
     await db.commit()
     return {"id": f.id, "name": f.name, "parent_id": f.parent_id, "is_expanded": f.is_expanded}
 
@@ -456,7 +485,7 @@ async def update_chat(
         raise HTTPException(status_code=404, detail="Chat not found.")
     if body.title is not None:
         chat.title = body.title.strip() or chat.title
-    if body.folder_id is not None:
+    if "folder_id" in body.model_fields_set:
         chat.folder_id = body.folder_id or None
     if body.pinned is not None:
         chat.pinned = body.pinned
@@ -469,6 +498,64 @@ async def update_chat(
     chat.updated_at = epoch_now()
     await db.commit()
     return _serialize_chat(chat)
+
+
+@router.post("/{chat_id}/clone", status_code=status.HTTP_201_CREATED)
+async def clone_chat(
+    chat_id: str,
+    user: User = Depends(get_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    orig = (
+        await db.execute(select(Chat).where(Chat.id == chat_id, Chat.user_id == user.id))
+    ).scalar_one_or_none()
+    if orig is None:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    msgs = (
+        await db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.chat_id == chat_id)
+            .order_by(ChatMessage.created_at.asc())
+        )
+    ).scalars().all()
+    now = epoch_now()
+    cloned = Chat(
+        user_id=user.id,
+        title=f"{orig.title} (Copy)",
+        model_id=orig.model_id,
+        folder_id=orig.folder_id,
+        pinned=False,
+        archived=False,
+        tags=list(orig.tags or []),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(cloned)
+    await db.flush()
+    id_map: dict[str, str] = {}
+    for m in msgs:
+        id_map[m.id] = str(uuid.uuid4())
+    for m in msgs:
+        db.add(
+            ChatMessage(
+                id=id_map[m.id],
+                chat_id=cloned.id,
+                parent_id=id_map.get(m.parent_id) if m.parent_id else None,
+                role=m.role,
+                content=m.content,
+                reasoning=m.reasoning,
+                model_id=m.model_id,
+                attachments=list(m.attachments or []),
+                tool_calls=list(m.tool_calls or []),
+                sources=list(m.sources or []),
+                usage=dict(m.usage or {}),
+                done=m.done,
+                created_at=m.created_at,
+                updated_at=now,
+            )
+        )
+    await db.commit()
+    return _serialize_chat(cloned)
 
 
 @router.post("/{chat_id}/share")

@@ -959,6 +959,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name }),
     }),
+  updateFolder: (id: string, payload: { name?: string; description?: string; is_expanded?: boolean }) =>
+    apiRequest<FolderItem>(`/api/v1/chats/folders/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   deleteFolder: (id: string) =>
     apiRequest<{ status: string }>(`/api/v1/chats/folders/${id}`, { method: 'DELETE' }),
 
@@ -966,6 +971,11 @@ export const api = {
     apiRequest<ChatSummary[]>(
       `/api/v1/chats/?q=${encodeURIComponent(q)}&archived=${archived ? 'true' : 'false'}`
     ),
+  createChat: (payload: { title?: string; model_id?: string | null; folder_id?: string | null }) =>
+    apiRequest<ChatSummary>('/api/v1/chats/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   exportUserChats: (archived?: boolean) =>
     apiRequest<Record<string, unknown>[]>(
       archived === undefined
@@ -1002,6 +1012,8 @@ export const api = {
     apiRequest<{ status: string }>(`/api/v1/chats/${id}`, { method: 'DELETE' }),
   shareChat: (id: string) =>
     apiRequest<{ share_id: string; url: string }>(`/api/v1/chats/${id}/share`, { method: 'POST' }),
+  cloneChat: (id: string) =>
+    apiRequest<ChatSummary>(`/api/v1/chats/${id}/clone`, { method: 'POST' }),
   getSharedChat: (shareId: string) =>
     apiRequest<{ id: string; title: string; messages: ChatMessageItem[]; created_at: number }>(
       `/api/v1/chats/shared/${shareId}`

@@ -1,12 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Archive,
   Bell,
   Calendar,
+  Check,
   CheckCheck,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
+  Download,
   EyeOff,
   FileText,
   Folder as FolderIcon,
@@ -25,16 +31,19 @@ import {
   SquarePen,
   Trash2,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   api,
   type ChatSummary,
+  type FolderItem,
   type WebAppGroupItem,
   type WebAppItem,
 } from '@/api/client';
 import { UserMenu } from '@/components/layout/UserMenu';
 import { WebAppAvatar } from '@/components/workspace/AppsSection';
+import { ConfirmDialog } from '@/components/workspace/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { useAuthStore } from '@/stores/auth';
@@ -63,10 +72,28 @@ function getTimeRangeBucket(epochSeconds: number): string {
   return 'time.older';
 }
 
+function triggerFileDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function readJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuthStore();
+  const { user, config } = useAuthStore();
   const {
     models,
     modelGroups,
@@ -90,8 +117,12 @@ export function Sidebar() {
     setSidebarWidth,
     pinnedMenuItems,
     pinnedModelIds,
+    togglePinnedModel,
+    locale,
     t,
   } = useUiStore();
+  const isZh = locale === 'zh-CN';
+  const features = config?.features;
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const collapsedUserTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -123,13 +154,49 @@ export function Sidebar() {
   const [foldersExpanded, setFoldersExpanded] = useState(true);
   const [chatsExpanded, setChatsExpanded] = useState(true);
   const [pinnedExpanded, setPinnedExpanded] = useState(true);
-  const [expandedFolderIds, setExpandedFolderIds] = useState<Record<string, boolean>>({});
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Record<string, boolean>>(() =>
+    readJsonStorage<Record<string, boolean>>('ibot_sb_expanded_folders', {})
+  );
+  const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Record<string, boolean>>(() =>
+    readJsonStorage<Record<string, boolean>>('ibot_sb_collapsed_groups', {})
+  );
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [dragOverZone, setDragOverZone] = useState<'pinned' | 'chats' | null>(null);
 
-  // Chat item hover context menu + inline rename
-  const [chatMenuId, setChatMenuId] = useState<string | null>(null);
+  // Portal-anchored menus (chat row, folder row, chats header)
+  const [chatMenuState, setChatMenuState] = useState<{
+    chat: ChatSummary;
+    top: number;
+    left: number;
+    sub: 'none' | 'download' | 'move';
+  } | null>(null);
+  const [folderMenuState, setFolderMenuState] = useState<{
+    folder: FolderItem;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [chatsHeaderMenuPos, setChatsHeaderMenuPos] = useState<{ top: number; left: number } | null>(
+    null
+  );
+
+  // Inline rename for chats & folders
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameFolderValue, setRenameFolderValue] = useState('');
+
+  // Multi-select bulk chat management
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  // Unified ConfirmDialog
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   // Clean modals (no window.prompt)
   const [createChannelOpen, setCreateChannelOpen] = useState(false);
@@ -142,28 +209,106 @@ export function Sidebar() {
 
   const resizing = useRef(false);
 
+  const toggleFolderExpanded = (folderId: string, force?: boolean) => {
+    setExpandedFolderIds((prev) => {
+      const next = { ...prev, [folderId]: force !== undefined ? force : !prev[folderId] };
+      localStorage.setItem('ibot_sb_expanded_folders', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const toggleGroupCollapsed = (key: string) => {
+    setCollapsedGroupKeys((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      localStorage.setItem('ibot_sb_collapsed_groups', JSON.stringify(next));
+      return next;
+    });
+  };
+
   useEffect(() => {
     loadWorkspaceMeta();
   }, [loadWorkspaceMeta]);
 
   useEffect(() => {
-    if (!chatMenuId) return;
-    const onDown = () => setChatMenuId(null);
+    if (!chatMenuState && !folderMenuState && !chatsHeaderMenuPos && !sbGroupMenuKey) return;
+    const onDown = () => {
+      setChatMenuState(null);
+      setFolderMenuState(null);
+      setChatsHeaderMenuPos(null);
+      setSbGroupMenuKey(null);
+    };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [chatMenuId]);
+  }, [chatMenuState, folderMenuState, chatsHeaderMenuPos, sbGroupMenuKey]);
+
+  // Global keyboard shortcuts matching iBot (Ctrl/Cmd+K, Ctrl/Cmd+Shift+O, Ctrl/Cmd+B, Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchModalOpen(true);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        newChat();
+        navigate('/');
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+          toggleSidebar();
+        }
+      } else if (e.key === 'Escape') {
+        setChatMenuState(null);
+        setFolderMenuState(null);
+        setChatsHeaderMenuPos(null);
+        if (selectMode) {
+          setSelectMode(false);
+          setSelectedChatIds([]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [newChat, navigate, setSearchModalOpen, toggleSidebar, selectMode]);
 
   const navRegistry = useMemo(
     () => [
-      { id: 'notes', label: t('nav.notes'), href: '/notes', icon: FileText },
-      { id: 'workspace', label: t('nav.workspace'), href: '/workspace', icon: Layers },
-      { id: 'automations', label: t('nav.automations'), href: '/automations', icon: Clock },
-      { id: 'calendar', label: t('nav.calendar'), href: '/calendar', icon: Calendar },
+      {
+        id: 'notes',
+        label: t('nav.notes'),
+        href: '/notes',
+        icon: FileText,
+        enabled: features?.notes !== false,
+      },
+      {
+        id: 'workspace',
+        label: t('nav.workspace'),
+        href: '/workspace',
+        icon: Layers,
+        enabled: true,
+      },
+      {
+        id: 'automations',
+        label: t('nav.automations'),
+        href: '/automations',
+        icon: Clock,
+        enabled: features?.automations !== false,
+      },
+      {
+        id: 'calendar',
+        label: t('nav.calendar'),
+        href: '/calendar',
+        icon: Calendar,
+        enabled: features?.calendar !== false,
+      },
     ],
-    [t]
+    [t, features]
   );
 
-  const visiblePinnedNav = navRegistry.filter((item) => pinnedMenuItems.includes(item.id));
+  const visiblePinnedNav = navRegistry.filter(
+    (item) => item.enabled && pinnedMenuItems.includes(item.id)
+  );
 
   const sidebarAgents = useMemo(() => {
     if (pinnedModelIds.length > 0) {
@@ -253,13 +398,113 @@ export function Sidebar() {
   };
 
   const togglePinChat = async (chat: ChatSummary) => {
-    setChatMenuId(null);
+    setChatMenuState(null);
     await api.updateChat(chat.id, { pinned: !chat.pinned });
     await refreshChats();
   };
 
+  const archiveChatItem = async (chat: ChatSummary) => {
+    setChatMenuState(null);
+    try {
+      await api.updateChat(chat.id, { archived: true });
+      if (activeChatId === chat.id) {
+        newChat();
+        navigate('/');
+      }
+      await refreshChats();
+      toast.success(isZh ? '已归档对话' : 'Chat archived');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const cloneChatItem = async (chat: ChatSummary) => {
+    setChatMenuState(null);
+    try {
+      const cloned = await api.cloneChat(chat.id);
+      await refreshChats();
+      navigate(`/c/${cloned.id}`);
+      toast.success(isZh ? '已克隆对话' : 'Chat cloned');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const exportSingleChat = async (chat: ChatSummary, format: 'json' | 'txt') => {
+    setChatMenuState(null);
+    try {
+      const detail = await api.getChat(chat.id);
+      const safeName = (detail.title || 'chat').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+      if (format === 'json') {
+        const blob = new Blob([JSON.stringify([detail], null, 2)], { type: 'application/json' });
+        triggerFileDownload(blob, `${safeName}.json`);
+      } else {
+        const text = (detail.messages || [])
+          .map((m) => `### ${m.role.toUpperCase()}\n${m.content || ''}\n`)
+          .join('\n');
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        triggerFileDownload(blob, `${safeName}.txt`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const exportFolderChats = async (folder: FolderItem) => {
+    setFolderMenuState(null);
+    try {
+      const folderChats = chats.filter((c) => c.folder_id === folder.id);
+      const details = await Promise.all(folderChats.map((c) => api.getChat(c.id)));
+      const safeName = (folder.name || 'folder').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+      const blob = new Blob([JSON.stringify(details, null, 2)], { type: 'application/json' });
+      triggerFileDownload(blob, `folder-${safeName}.json`);
+      toast.success(isZh ? `已导出 ${details.length} 条对话` : `Exported ${details.length} chats`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const exportAllChats = async () => {
+    setChatsHeaderMenuPos(null);
+    try {
+      const data = await api.exportUserChats();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      triggerFileDownload(blob, `ibot-chats-${Date.now()}.json`);
+      toast.success(isZh ? '已导出全部对话' : 'All chats exported');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const submitRenameFolder = async (folder: FolderItem) => {
+    const next = renameFolderValue.trim();
+    setRenamingFolderId(null);
+    if (!next || next === folder.name) return;
+    try {
+      await api.updateFolder(folder.id, { name: next });
+      await loadWorkspaceMeta();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const createChatInFolder = async (folder: FolderItem) => {
+    setFolderMenuState(null);
+    try {
+      const created = await api.createChat({
+        title: isZh ? '新对话' : 'New Chat',
+        folder_id: folder.id,
+      });
+      toggleFolderExpanded(folder.id, true);
+      await refreshChats();
+      navigate(`/c/${created.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const shareChatItem = async (chat: ChatSummary) => {
-    setChatMenuId(null);
+    setChatMenuState(null);
     try {
       const res = await api.shareChat(chat.id);
       await navigator.clipboard.writeText(`${window.location.origin}${res.url}`);
@@ -270,7 +515,7 @@ export function Sidebar() {
   };
 
   const moveChatToFolder = async (chatId: string, folderId: string | null) => {
-    setChatMenuId(null);
+    setChatMenuState(null);
     try {
       await api.updateChat(chatId, { folder_id: folderId });
       await refreshChats();
@@ -279,8 +524,7 @@ export function Sidebar() {
     }
   };
 
-  const deleteChatItem = async (chatId: string) => {
-    setChatMenuId(null);
+  const performDeleteChat = async (chatId: string) => {
     await api.deleteChat(chatId);
     if (activeChatId === chatId) {
       newChat();
@@ -289,28 +533,124 @@ export function Sidebar() {
     await refreshChats();
   };
 
+  const requestDeleteChat = (chat: ChatSummary, bypassConfirm = false) => {
+    setChatMenuState(null);
+    if (bypassConfirm) {
+      void performDeleteChat(chat.id);
+      return;
+    }
+    setConfirmState({
+      title: isZh ? '删除对话' : 'Delete Chat',
+      message: isZh
+        ? `确定永久删除对话“${chat.title || '新对话'}”？此操作不可恢复。`
+        : `Permanently delete "${chat.title || 'New Chat'}"?`,
+      onConfirm: () => performDeleteChat(chat.id),
+    });
+  };
+
+  const orderedChatIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const c of pinnedChats) ids.push(c.id);
+    for (const b of groupedChatBuckets) {
+      for (const c of b.items) ids.push(c.id);
+    }
+    for (const f of folders) {
+      for (const c of chats) {
+        if (c.folder_id === f.id && !ids.includes(c.id)) ids.push(c.id);
+      }
+    }
+    return ids;
+  }, [pinnedChats, groupedChatBuckets, folders, chats]);
+
+  const toggleSelectChat = (chatId: string, shiftKey: boolean) => {
+    setSelectedChatIds((prev) => {
+      if (shiftKey && selectionAnchorId) {
+        const a = orderedChatIds.indexOf(selectionAnchorId);
+        const b = orderedChatIds.indexOf(chatId);
+        if (a !== -1 && b !== -1) {
+          const [start, end] = a < b ? [a, b] : [b, a];
+          const range = orderedChatIds.slice(start, end + 1);
+          return Array.from(new Set([...prev, ...range]));
+        }
+      }
+      return prev.includes(chatId) ? prev.filter((x) => x !== chatId) : [...prev, chatId];
+    });
+    if (!shiftKey) setSelectionAnchorId(chatId);
+  };
+
+  const applyBulkChatAction = async (action: 'archive' | 'delete') => {
+    if (selectedChatIds.length === 0 || bulkBusy) return;
+    const ids = [...selectedChatIds];
+    const run = async () => {
+      setBulkBusy(true);
+      try {
+        await Promise.all(
+          ids.map((id) =>
+            action === 'archive' ? api.updateChat(id, { archived: true }) : api.deleteChat(id)
+          )
+        );
+        if (activeChatId && ids.includes(activeChatId)) {
+          newChat();
+          navigate('/');
+        }
+        setSelectedChatIds([]);
+        setSelectMode(false);
+        await refreshChats();
+        toast.success(
+          action === 'archive'
+            ? isZh
+              ? `已归档 ${ids.length} 条对话`
+              : `Archived ${ids.length} chats`
+            : isZh
+              ? `已删除 ${ids.length} 条对话`
+              : `Deleted ${ids.length} chats`
+        );
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBulkBusy(false);
+      }
+    };
+
+    if (action === 'delete') {
+      setConfirmState({
+        title: isZh ? '批量删除对话' : 'Delete Selected Chats',
+        message: isZh
+          ? `确定永久删除已选中的 ${ids.length} 条对话？此操作不可恢复。`
+          : `Permanently delete ${ids.length} selected chats?`,
+        onConfirm: run,
+      });
+    } else {
+      await run();
+    }
+  };
+
   const renderChatRow = (chat: ChatSummary) => {
     const selected = activeChatId === chat.id;
     const isRenaming = renamingChatId === chat.id;
-    const menuOpen = chatMenuId === chat.id;
+    const menuOpen = chatMenuState?.chat.id === chat.id;
+    const isChecked = selectedChatIds.includes(chat.id);
 
     return (
       <div
         key={chat.id}
         id="sidebar-chat-item"
-        draggable={!isRenaming}
+        draggable={!isRenaming && !selectMode}
         onDragStart={(e) => {
           e.dataTransfer.setData('text/ibot-chat-id', chat.id);
         }}
         onDoubleClick={() => {
+          if (selectMode) return;
           setRenamingChatId(chat.id);
           setRenameValue(chat.title);
         }}
         data-active={selected ? 'true' : undefined}
         className={`group relative flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-[0.875rem] leading-5 transition ${
-          selected
-            ? 'selected bg-black/[0.035] font-normal text-gray-950 dark:bg-white/[0.045] dark:text-white'
-            : 'hover:bg-gray-100 dark:hover:bg-gray-900'
+          isChecked
+            ? 'bg-[#0e385f]/[0.08] text-gray-950 dark:bg-[#2a689e]/20 dark:text-white'
+            : selected
+              ? 'selected bg-black/[0.035] font-normal text-gray-950 dark:bg-white/[0.045] dark:text-white'
+              : 'hover:bg-gray-100 dark:hover:bg-gray-900'
         }`}
       >
         {isRenaming ? (
@@ -323,8 +663,25 @@ export function Sidebar() {
               if (e.key === 'Enter') submitRenameChat(chat);
               if (e.key === 'Escape') setRenamingChatId(null);
             }}
-            className="w-full bg-transparent text-[0.875rem] outline-none"
+            className="w-full rounded-md bg-black/[0.04] px-1.5 py-0.5 text-[0.875rem] outline-none dark:bg-white/[0.08]"
           />
+        ) : selectMode ? (
+          <button
+            type="button"
+            onClick={(e) => toggleSelectChat(chat.id, e.shiftKey)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            <span
+              className={`flex size-4 shrink-0 items-center justify-center rounded border transition ${
+                isChecked
+                  ? 'border-[#0e385f] bg-[#0e385f] text-white dark:border-[#2a689e] dark:bg-[#2a689e]'
+                  : 'border-black/20 bg-transparent dark:border-white/25'
+              }`}
+            >
+              {isChecked && <Check className="size-2.5" strokeWidth={2.5} />}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{chat.title || t('chat.newChat')}</span>
+          </button>
         ) : (
           <>
             <Link
@@ -344,7 +701,20 @@ export function Sidebar() {
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setChatMenuId(menuOpen ? null : chat.id);
+                if (menuOpen) {
+                  setChatMenuState(null);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                const menuH = 270;
+                const top =
+                  rect.bottom + menuH > window.innerHeight
+                    ? Math.max(12, rect.top - menuH)
+                    : rect.bottom + 4;
+                const left = Math.min(window.innerWidth - 200, Math.max(12, rect.right - 176));
+                setFolderMenuState(null);
+                setChatsHeaderMenuPos(null);
+                setChatMenuState({ chat, top, left, sub: 'none' });
               }}
               aria-label="Chat actions"
               className={`ml-1 items-center justify-center rounded-md p-0.5 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white ${
@@ -354,60 +724,6 @@ export function Sidebar() {
               <MoreHorizontal className="size-3.5" />
             </button>
           </>
-        )}
-
-        {menuOpen && (
-          <div
-            onMouseDown={(e) => e.stopPropagation()}
-            className="absolute top-8 right-1 z-50 w-40 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_12px_36px_-8px_rgba(0,0,0,0.16)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
-          >
-            <button
-              type="button"
-              onClick={() => togglePinChat(chat)}
-              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-            >
-              {chat.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-              <span>{chat.pinned ? t('chat.unpin') : t('chat.pin')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setChatMenuId(null);
-                setRenamingChatId(chat.id);
-                setRenameValue(chat.title);
-              }}
-              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-            >
-              <Pencil className="size-3.5" />
-              <span>{t('chat.rename')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => shareChatItem(chat)}
-              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-            >
-              <Share2 className="size-3.5" />
-              <span>{t('chat.share')}</span>
-            </button>
-            {chat.folder_id && (
-              <button
-                type="button"
-                onClick={() => moveChatToFolder(chat.id, null)}
-                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-              >
-                <FolderOpen className="size-3.5" />
-                <span>Remove from folder</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => deleteChatItem(chat.id)}
-              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-red-600 hover:bg-red-500/[0.08] dark:text-red-400"
-            >
-              <Trash2 className="size-3.5" />
-              <span>{t('chat.delete')}</span>
-            </button>
-          </div>
         )}
       </div>
     );
@@ -666,25 +982,45 @@ export function Sidebar() {
                   </button>
                   {agentsExpanded && (
                     <div className="mt-0.5 space-y-0.5">
-                      {sidebarAgents.map((agent) => (
-                        <button
-                          key={agent.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedModelId(agent.id);
-                            newChat();
-                            navigate('/');
-                          }}
-                          className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[0.875rem] transition hover:bg-gray-100 dark:hover:bg-gray-900"
-                        >
-                          <img
-                            src="/ibot-avatar.png"
-                            alt=""
-                            className="size-4.5 shrink-0 rounded-full object-cover"
-                          />
-                          <span className="truncate">{agent.name}</span>
-                        </button>
-                      ))}
+                      {sidebarAgents.map((agent) => {
+                        const isPinned = pinnedModelIds.includes(agent.id);
+                        return (
+                          <div
+                            key={agent.id}
+                            className="group/sbagent flex items-center gap-1 rounded-xl pr-1 transition hover:bg-gray-100 dark:hover:bg-gray-900"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedModelId(agent.id);
+                                newChat();
+                                navigate('/');
+                              }}
+                              className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[0.875rem]"
+                            >
+                              <img
+                                src={agent.profile_image_url || '/ibot-avatar.png'}
+                                alt=""
+                                className="size-4.5 shrink-0 rounded-full object-cover"
+                              />
+                              <span className="truncate">{agent.name}</span>
+                            </button>
+                            {isPinned && (
+                              <button
+                                type="button"
+                                title={isZh ? '取消置顶' : 'Unpin'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  togglePinnedModel(agent.id);
+                                }}
+                                className="rounded p-1 text-gray-400 opacity-0 transition hover:text-gray-800 group-hover/sbagent:opacity-100 dark:hover:text-gray-100"
+                              >
+                                <PinOff className="size-3" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -758,11 +1094,23 @@ export function Sidebar() {
                                 : ''
                             }`}
                           >
-                            <div className="group/sbg relative flex items-center justify-between gap-1 px-2 py-1 text-[0.8125rem] font-medium text-gray-800 dark:text-gray-200">
-                              <div className="flex min-w-0 items-center gap-1.5">
+                            <div className="group/sbg relative flex items-center justify-between gap-1 rounded-xl px-2 py-1 text-[0.8125rem] font-medium text-gray-800 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
+                              <button
+                                type="button"
+                                onClick={() => toggleGroupCollapsed(menuKey)}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                              >
+                                <ChevronRight
+                                  className={`size-3 shrink-0 text-gray-400 transition-transform duration-150 ${
+                                    collapsedGroupKeys[menuKey] ? '' : 'rotate-90'
+                                  }`}
+                                />
                                 <Sparkles className="size-3 shrink-0 text-gray-400" />
                                 <span className="truncate">{grp.name}</span>
-                              </div>
+                                <span className="text-[10px] font-normal text-gray-400">
+                                  {groupModels.length}
+                                </span>
+                              </button>
                               {canEditGrp && (
                                 <button
                                   type="button"
@@ -770,41 +1118,51 @@ export function Sidebar() {
                                     e.stopPropagation();
                                     setSbGroupMenuKey(sbGroupMenuKey === menuKey ? null : menuKey);
                                   }}
-                                  className="rounded p-0.5 text-gray-400 opacity-0 hover:bg-black/[0.05] hover:text-gray-800 group-hover/sbg:opacity-100"
+                                  className="rounded p-0.5 text-gray-400 opacity-0 hover:bg-black/[0.05] hover:text-gray-800 group-hover/sbg:opacity-100 dark:hover:text-white"
                                 >
                                   <MoreHorizontal className="size-3.5" />
                                 </button>
                               )}
                               {sbGroupMenuKey === menuKey && (
-                                <div className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-xs shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327]">
+                                <div
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-xs shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]"
+                                >
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setSbGroupMenuKey(null);
                                       navigate('/workspace/models');
                                     }}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-100"
+                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-white/[0.06]"
                                   >
                                     <Pencil className="size-3" />
-                                    <span>管理分组</span>
+                                    <span>{isZh ? '管理分组' : 'Manage Group'}</span>
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={async () => {
+                                    onClick={() => {
                                       setSbGroupMenuKey(null);
-                                      if (!window.confirm(`删除分组 "${grp.name}"？`)) return;
-                                      await api.deleteModelGroup(grp.id);
-                                      await loadWorkspaceMeta();
+                                      setConfirmState({
+                                        title: isZh ? '删除智能体分组' : 'Delete Agent Group',
+                                        message: isZh
+                                          ? `确定删除分组“${grp.name}”？分组内的智能体不会被删除。`
+                                          : `Delete group "${grp.name}"? Agents inside will be ungrouped.`,
+                                        onConfirm: async () => {
+                                          await api.deleteModelGroup(grp.id);
+                                          await loadWorkspaceMeta();
+                                        },
+                                      });
                                     }}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-red-600 hover:bg-red-50"
+                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
                                   >
                                     <Trash2 className="size-3" />
-                                    <span>删除分组</span>
+                                    <span>{isZh ? '删除分组' : 'Delete Group'}</span>
                                   </button>
                                 </div>
                               )}
                             </div>
-                            {groupModels.length > 0 && (
+                            {!collapsedGroupKeys[menuKey] && groupModels.length > 0 && (
                               <div className="space-y-0.5 pl-2">
                                 {groupModels.map((m) => (
                                   <button
@@ -841,6 +1199,7 @@ export function Sidebar() {
               )}
 
               {/* Embedded Enterprise APPs Section (per-user in_sidebar, favicon, drag reorder/group) */}
+              {features?.apps !== false && (
               <div>
                 <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
                   <button
@@ -918,11 +1277,23 @@ export function Sidebar() {
                               : ''
                           }`}
                         >
-                          <div className="group/sbag relative flex items-center justify-between gap-1 px-2 py-1 text-[0.8125rem] font-medium text-gray-800 dark:text-gray-200">
-                            <div className="flex min-w-0 items-center gap-1.5">
+                          <div className="group/sbag relative flex items-center justify-between gap-1 rounded-xl px-2 py-1 text-[0.8125rem] font-medium text-gray-800 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupCollapsed(menuKey)}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                            >
+                              <ChevronRight
+                                className={`size-3 shrink-0 text-gray-400 transition-transform duration-150 ${
+                                  collapsedGroupKeys[menuKey] ? '' : 'rotate-90'
+                                }`}
+                              />
                               <FolderIcon className="size-3.5 shrink-0 text-gray-400" />
                               <span className="truncate">{grp.name}</span>
-                            </div>
+                              <span className="text-[10px] font-normal text-gray-400">
+                                {groupApps.length}
+                              </span>
+                            </button>
                             {canEditGrp && (
                               <button
                                 type="button"
@@ -930,40 +1301,51 @@ export function Sidebar() {
                                   e.stopPropagation();
                                   setSbGroupMenuKey(sbGroupMenuKey === menuKey ? null : menuKey);
                                 }}
-                                className="rounded p-0.5 text-gray-400 opacity-0 hover:bg-black/[0.05] hover:text-gray-800 group-hover/sbag:opacity-100"
+                                className="rounded p-0.5 text-gray-400 opacity-0 hover:bg-black/[0.05] hover:text-gray-800 group-hover/sbag:opacity-100 dark:hover:text-white"
                               >
                                 <MoreHorizontal className="size-3.5" />
                               </button>
                             )}
                             {sbGroupMenuKey === menuKey && (
-                              <div className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-xs shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327]">
+                              <div
+                                onMouseDown={(e) => e.stopPropagation()}
+                                className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-xs shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]"
+                              >
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSbGroupMenuKey(null);
                                     navigate('/workspace/apps');
                                   }}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-100"
+                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-white/[0.06]"
                                 >
                                   <Pencil className="size-3" />
-                                  <span>管理分组</span>
+                                  <span>{isZh ? '管理分组' : 'Manage Group'}</span>
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={async () => {
+                                  onClick={() => {
                                     setSbGroupMenuKey(null);
-                                    if (!window.confirm(`删除分组 "${grp.name}"？`)) return;
-                                    await api.deleteWebAppGroup(grp.id);
-                                    await reloadWebApps();
+                                    setConfirmState({
+                                      title: isZh ? '删除 APP 分组' : 'Delete APP Group',
+                                      message: isZh
+                                        ? `确定删除分组“${grp.name}”？分组内的应用不会被删除。`
+                                        : `Delete group "${grp.name}"?`,
+                                      onConfirm: async () => {
+                                        await api.deleteWebAppGroup(grp.id);
+                                        await reloadWebApps();
+                                      },
+                                    });
                                   }}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-red-600 hover:bg-red-50"
+                                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
                                 >
                                   <Trash2 className="size-3" />
-                                  <span>删除分组</span>
+                                  <span>{isZh ? '删除分组' : 'Delete Group'}</span>
                                 </button>
                               </div>
                             )}
                           </div>
+                          {!collapsedGroupKeys[menuKey] && (
                           <div className="space-y-0.5 pl-2">
                             {groupApps.map((a) => {
                               const active = location.pathname === `/apps/${a.id}`;
@@ -1004,6 +1386,7 @@ export function Sidebar() {
                               );
                             })}
                           </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1056,8 +1439,10 @@ export function Sidebar() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Channels */}
+              {features?.channels !== false && (
               <div>
                 <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
                   <button
@@ -1099,8 +1484,10 @@ export function Sidebar() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Folders */}
+              {features?.folders !== false && (
               <div>
                 <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
                   <button
@@ -1113,7 +1500,7 @@ export function Sidebar() {
                   <button
                     type="button"
                     onClick={() => setCreateFolderOpen(true)}
-                    title="Create Folder"
+                    title={isZh ? '新建文件夹' : 'Create Folder'}
                     className="rounded p-0.5 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900"
                   >
                     <Plus className="size-3.5" />
@@ -1124,6 +1511,8 @@ export function Sidebar() {
                     {folders.map((folder) => {
                       const open = Boolean(expandedFolderIds[folder.id]);
                       const folderChats = chats.filter((c) => c.folder_id === folder.id);
+                      const isRenamingFolder = renamingFolderId === folder.id;
+                      const isFolderMenuOpen = folderMenuState?.folder.id === folder.id;
                       return (
                         <div key={folder.id}>
                           <div
@@ -1138,43 +1527,91 @@ export function Sidebar() {
                               const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
                               if (droppedChatId) {
                                 await moveChatToFolder(droppedChatId, folder.id);
-                                setExpandedFolderIds((p) => ({ ...p, [folder.id]: true }));
+                                toggleFolderExpanded(folder.id, true);
                               }
                             }}
                             className={`group flex items-center justify-between rounded-xl px-2 py-1.5 text-[0.875rem] transition ${
                               dragOverFolderId === folder.id
-                                ? 'bg-black/[0.06] dark:bg-white/[0.08]'
+                                ? 'bg-[#0e385f]/[0.08] ring-1 ring-[#0e385f]/25 dark:bg-[#2a689e]/20'
                                 : 'hover:bg-gray-100 dark:hover:bg-gray-900'
                             }`}
                           >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedFolderIds((p) => ({ ...p, [folder.id]: !p[folder.id] }))
-                              }
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                            >
-                              {open ? (
-                                <FolderOpen className="size-3.5 shrink-0 opacity-70" />
-                              ) : (
-                                <FolderIcon className="size-3.5 shrink-0 opacity-70" />
-                              )}
-                              <span className="truncate">{folder.name}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await api.deleteFolder(folder.id);
-                                await loadWorkspaceMeta();
-                              }}
-                              className="hidden rounded p-0.5 text-gray-400 group-hover:block hover:text-red-500"
-                            >
-                              <Trash2 className="size-3" />
-                            </button>
+                            {isRenamingFolder ? (
+                              <input
+                                autoFocus
+                                value={renameFolderValue}
+                                onChange={(e) => setRenameFolderValue(e.target.value)}
+                                onBlur={() => submitRenameFolder(folder)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') submitRenameFolder(folder);
+                                  if (e.key === 'Escape') setRenamingFolderId(null);
+                                }}
+                                className="w-full rounded-md bg-black/[0.04] px-1.5 py-0.5 text-[0.875rem] outline-none dark:bg-white/[0.08]"
+                              />
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleFolderExpanded(folder.id)}
+                                  onDoubleClick={() => {
+                                    setRenamingFolderId(folder.id);
+                                    setRenameFolderValue(folder.name);
+                                  }}
+                                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                >
+                                  {open ? (
+                                    <FolderOpen className="size-3.5 shrink-0 opacity-70" />
+                                  ) : (
+                                    <FolderIcon className="size-3.5 shrink-0 opacity-70" />
+                                  )}
+                                  <span className="truncate">{folder.name}</span>
+                                  {folderChats.length > 0 && (
+                                    <span className="text-[10px] text-gray-400">
+                                      {folderChats.length}
+                                    </span>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (isFolderMenuOpen) {
+                                      setFolderMenuState(null);
+                                      return;
+                                    }
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const top =
+                                      rect.bottom + 180 > window.innerHeight
+                                        ? Math.max(12, rect.top - 180)
+                                        : rect.bottom + 4;
+                                    const left = Math.min(
+                                      window.innerWidth - 190,
+                                      Math.max(12, rect.right - 168)
+                                    );
+                                    setChatMenuState(null);
+                                    setChatsHeaderMenuPos(null);
+                                    setFolderMenuState({ folder, top, left });
+                                  }}
+                                  aria-label={isZh ? '文件夹选项' : 'Folder options'}
+                                  className={`ml-1 items-center justify-center rounded-md p-0.5 text-gray-400 hover:text-gray-900 dark:hover:text-white ${
+                                    isFolderMenuOpen ? 'flex' : 'hidden group-hover:flex'
+                                  }`}
+                                >
+                                  <MoreHorizontal className="size-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
-                          {open && folderChats.length > 0 && (
+                          {open && (
                             <div className="ml-3 space-y-0.5 border-s border-gray-100 pl-1.5 dark:border-gray-900">
-                              {folderChats.map(renderChatRow)}
+                              {folderChats.length > 0 ? (
+                                folderChats.map(renderChatRow)
+                              ) : (
+                                <div className="px-2 py-1 text-[11px] text-gray-400">
+                                  {isZh ? '拖入对话至此文件夹' : 'Drop chats here'}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1183,10 +1620,29 @@ export function Sidebar() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Chats */}
               <div>
-                <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverZone('chats');
+                  }}
+                  onDragLeave={() => setDragOverZone((z) => (z === 'chats' ? null : z))}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    setDragOverZone(null);
+                    const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
+                    if (droppedChatId) {
+                      await api.updateChat(droppedChatId, { pinned: false, folder_id: null });
+                      await refreshChats();
+                    }
+                  }}
+                  className={`flex items-center justify-between rounded-lg px-2 py-1 text-xs font-normal text-gray-400 transition dark:text-gray-500 ${
+                    dragOverZone === 'chats' ? 'bg-[#0e385f]/[0.08] text-[#0e385f]' : ''
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => setChatsExpanded((v) => !v)}
@@ -1194,13 +1650,51 @@ export function Sidebar() {
                   >
                     {t('nav.chats')}
                   </button>
-                  <MoreHorizontal className="size-3.5 opacity-60" />
+                  <button
+                    type="button"
+                    title={isZh ? '更多对话操作' : 'More chat actions'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (chatsHeaderMenuPos) {
+                        setChatsHeaderMenuPos(null);
+                        return;
+                      }
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setChatMenuState(null);
+                      setFolderMenuState(null);
+                      setChatsHeaderMenuPos({
+                        top: rect.bottom + 4,
+                        left: Math.min(window.innerWidth - 190, Math.max(12, rect.right - 168)),
+                      });
+                    }}
+                    className="rounded p-0.5 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900 dark:hover:text-gray-200"
+                  >
+                    <MoreHorizontal className="size-3.5" />
+                  </button>
                 </div>
 
                 {chatsExpanded && (
                   <div className="mt-0.5 space-y-1">
                     {pinnedChats.length > 0 && (
-                      <div className="mb-1">
+                      <div
+                        className={`mb-1 rounded-xl transition ${
+                          dragOverZone === 'pinned' ? 'bg-[#0e385f]/[0.07] ring-1 ring-[#0e385f]/25' : ''
+                        }`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragOverZone('pinned');
+                        }}
+                        onDragLeave={() => setDragOverZone((z) => (z === 'pinned' ? null : z))}
+                        onDrop={async (e) => {
+                          e.preventDefault();
+                          setDragOverZone(null);
+                          const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
+                          if (droppedChatId) {
+                            await api.updateChat(droppedChatId, { pinned: true });
+                            await refreshChats();
+                          }
+                        }}
+                      >
                         <button
                           type="button"
                           onClick={() => setPinnedExpanded((v) => !v)}
@@ -1238,6 +1732,46 @@ export function Sidebar() {
               </div>
             </div>
 
+            {/* Bulk Selection Action Bar (when multi-select mode is active) */}
+            {selectMode && (
+              <div className="mx-2.5 mb-2 flex items-center justify-between gap-1.5 rounded-2xl bg-white px-2.5 py-2 text-xs shadow-[0_8px_24px_-6px_rgba(14,56,95,0.16)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]">
+                <span className="truncate font-medium text-gray-700 dark:text-gray-200">
+                  {isZh ? `已选 ${selectedChatIds.length} 项` : `${selectedChatIds.length} selected`}
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={selectedChatIds.length === 0 || bulkBusy}
+                    onClick={() => applyBulkChatAction('archive')}
+                    title={isZh ? '归档选中对话' : 'Archive selected'}
+                    className="rounded-lg p-1.5 text-gray-600 transition hover:bg-black/[0.05] disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/[0.08]"
+                  >
+                    <Archive className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedChatIds.length === 0 || bulkBusy}
+                    onClick={() => applyBulkChatAction('delete')}
+                    title={isZh ? '删除选中对话' : 'Delete selected'}
+                    className="rounded-lg p-1.5 text-red-600 transition hover:bg-red-500/10 disabled:opacity-40 dark:text-red-400"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectMode(false);
+                      setSelectedChatIds([]);
+                    }}
+                    title={isZh ? '退出批量选择' : 'Cancel selection'}
+                    className="rounded-lg p-1.5 text-gray-400 transition hover:bg-black/[0.05] hover:text-gray-700 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Sticky Bottom User Trigger */}
             <div className="sidebar sticky bottom-0 z-10 -mt-2 px-2.5 pt-1.5 pb-2.5">
               <div className="pointer-events-none absolute inset-0 -top-6 -z-10 bg-linear-to-t from-gray-50 from-50% to-transparent dark:from-gray-950" />
@@ -1273,6 +1807,317 @@ export function Sidebar() {
             className="relative z-20 w-[3px] cursor-col-resize border-r border-gray-50 bg-transparent transition hover:border-gray-200 dark:border-gray-850/30 dark:hover:border-gray-800"
           />
         </div>
+      )}
+
+      {/* Portal-anchored Chat Row Menu */}
+      {chatMenuState &&
+        createPortal(
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{ position: 'fixed', top: chatMenuState.top, left: chatMenuState.left, zIndex: 10060 }}
+            className="w-48 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
+          >
+            <button
+              type="button"
+              onClick={() => shareChatItem(chatMenuState.chat)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Share2 className="size-3.5 shrink-0" />
+              <span>{t('chat.share')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setChatMenuState((s) =>
+                  s ? { ...s, sub: s.sub === 'download' ? 'none' : 'download' } : null
+                )
+              }
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <span className="flex items-center gap-2">
+                <Download className="size-3.5 shrink-0" />
+                <span>{isZh ? '导出' : 'Download'}</span>
+              </span>
+              <ChevronRight
+                className={`size-3 text-gray-400 transition-transform ${
+                  chatMenuState.sub === 'download' ? 'rotate-90' : ''
+                }`}
+              />
+            </button>
+            {chatMenuState.sub === 'download' && (
+              <div className="mb-1 ml-3 space-y-0.5 border-l border-black/[0.06] pl-2 dark:border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => exportSingleChat(chatMenuState.chat, 'json')}
+                  className="flex w-full items-center rounded-lg px-2 py-1 text-left text-[11.5px] text-gray-600 hover:bg-black/[0.04] dark:text-gray-300 dark:hover:bg-white/[0.06]"
+                >
+                  {isZh ? '导出 JSON (.json)' : 'Export JSON (.json)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportSingleChat(chatMenuState.chat, 'txt')}
+                  className="flex w-full items-center rounded-lg px-2 py-1 text-left text-[11.5px] text-gray-600 hover:bg-black/[0.04] dark:text-gray-300 dark:hover:bg-white/[0.06]"
+                >
+                  {isZh ? '纯文本 (.txt)' : 'Plain text (.txt)'}
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const target = chatMenuState.chat;
+                setChatMenuState(null);
+                setRenamingChatId(target.id);
+                setRenameValue(target.title);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Pencil className="size-3.5 shrink-0" />
+              <span>{t('chat.rename')}</span>
+            </button>
+
+            <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
+
+            <button
+              type="button"
+              onClick={() => togglePinChat(chatMenuState.chat)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              {chatMenuState.chat.pinned ? (
+                <PinOff className="size-3.5 shrink-0" />
+              ) : (
+                <Pin className="size-3.5 shrink-0" />
+              )}
+              <span>{chatMenuState.chat.pinned ? t('chat.unpin') : t('chat.pin')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => cloneChatItem(chatMenuState.chat)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Copy className="size-3.5 shrink-0" />
+              <span>{isZh ? '克隆对话' : 'Clone'}</span>
+            </button>
+
+            {(folders.length > 0 || chatMenuState.chat.folder_id) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChatMenuState((s) =>
+                      s ? { ...s, sub: s.sub === 'move' ? 'none' : 'move' } : null
+                    )
+                  }
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                >
+                  <span className="flex items-center gap-2">
+                    <FolderIcon className="size-3.5 shrink-0" />
+                    <span>{isZh ? '移动到文件夹' : 'Move to folder'}</span>
+                  </span>
+                  <ChevronRight
+                    className={`size-3 text-gray-400 transition-transform ${
+                      chatMenuState.sub === 'move' ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+                {chatMenuState.sub === 'move' && (
+                  <div className="mb-1 ml-3 max-h-36 space-y-0.5 overflow-y-auto border-l border-black/[0.06] pl-2 dark:border-white/[0.08]">
+                    {chatMenuState.chat.folder_id && (
+                      <button
+                        type="button"
+                        onClick={() => moveChatToFolder(chatMenuState.chat.id, null)}
+                        className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[11.5px] text-gray-500 hover:bg-black/[0.04] dark:text-gray-400 dark:hover:bg-white/[0.06]"
+                      >
+                        <FolderOpen className="size-3 shrink-0" />
+                        <span className="truncate">{isZh ? '移出文件夹' : 'Remove from folder'}</span>
+                      </button>
+                    )}
+                    {folders.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => moveChatToFolder(chatMenuState.chat.id, f.id)}
+                        className="flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1 text-left text-[11.5px] text-gray-700 hover:bg-black/[0.04] dark:text-gray-200 dark:hover:bg-white/[0.06]"
+                      >
+                        <span className="truncate">{f.name}</span>
+                        {chatMenuState.chat.folder_id === f.id && (
+                          <Check className="size-3 shrink-0 text-[#0e385f] dark:text-[#84bdf0]" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => archiveChatItem(chatMenuState.chat)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Archive className="size-3.5 shrink-0" />
+              <span>{isZh ? '归档' : 'Archive'}</span>
+            </button>
+
+            <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
+
+            <button
+              type="button"
+              onClick={(e) => requestDeleteChat(chatMenuState.chat, e.shiftKey)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-red-600 hover:bg-red-500/[0.08] dark:text-red-400"
+            >
+              <Trash2 className="size-3.5 shrink-0" />
+              <span>{t('chat.delete')}</span>
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* Portal-anchored Folder Row Menu */}
+      {folderMenuState &&
+        createPortal(
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: folderMenuState.top,
+              left: folderMenuState.left,
+              zIndex: 10060,
+            }}
+            className="w-44 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
+          >
+            <button
+              type="button"
+              onClick={() => createChatInFolder(folderMenuState.folder)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <SquarePen className="size-3.5 shrink-0" />
+              <span>{isZh ? '在此新建对话' : 'New Chat in Folder'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = folderMenuState.folder;
+                setFolderMenuState(null);
+                setRenamingFolderId(target.id);
+                setRenameFolderValue(target.name);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Pencil className="size-3.5 shrink-0" />
+              <span>{isZh ? '重命名' : 'Rename'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportFolderChats(folderMenuState.folder)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Download className="size-3.5 shrink-0" />
+              <span>{isZh ? '导出文件夹对话' : 'Export Chats'}</span>
+            </button>
+            <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
+            <button
+              type="button"
+              onClick={() => {
+                const target = folderMenuState.folder;
+                setFolderMenuState(null);
+                setConfirmState({
+                  title: isZh ? '删除文件夹' : 'Delete Folder',
+                  message: isZh
+                    ? `确定删除文件夹“${target.name}”？其中的对话将保留在对话列表中。`
+                    : `Delete folder "${target.name}"? Chats inside will remain in your chat list.`,
+                  onConfirm: async () => {
+                    await api.deleteFolder(target.id);
+                    await loadWorkspaceMeta();
+                  },
+                });
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-red-600 hover:bg-red-500/[0.08] dark:text-red-400"
+            >
+              <Trash2 className="size-3.5 shrink-0" />
+              <span>{isZh ? '删除' : 'Delete'}</span>
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* Portal-anchored Chats Header Menu */}
+      {chatsHeaderMenuPos &&
+        createPortal(
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: chatsHeaderMenuPos.top,
+              left: chatsHeaderMenuPos.left,
+              zIndex: 10060,
+            }}
+            className="w-44 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setChatsHeaderMenuPos(null);
+                setSelectMode((v) => !v);
+                setSelectedChatIds([]);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <CheckSquare className="size-3.5 shrink-0" />
+              <span>
+                {selectMode
+                  ? isZh
+                    ? '退出批量管理'
+                    : 'Exit Bulk Select'
+                  : isZh
+                    ? '批量管理对话'
+                    : 'Select Chats'}
+              </span>
+            </button>
+            {features?.folders !== false && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChatsHeaderMenuPos(null);
+                  setCreateFolderOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+              >
+                <FolderIcon className="size-3.5 shrink-0" />
+                <span>{isZh ? '新建文件夹' : 'New Folder'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={exportAllChats}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Download className="size-3.5 shrink-0" />
+              <span>{isZh ? '导出全部对话' : 'Export All Chats'}</span>
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {/* Unified ConfirmDialog */}
+      {confirmState && (
+        <ConfirmDialog
+          open={true}
+          title={confirmState.title}
+          message={confirmState.message}
+          danger
+          confirmLabel={isZh ? '确认删除' : 'Delete'}
+          cancelLabel={t('settings.cancel')}
+          onClose={() => setConfirmState(null)}
+          onConfirm={async () => {
+            const fn = confirmState.onConfirm;
+            setConfirmState(null);
+            await fn();
+          }}
+        />
       )}
 
       {/* Create Channel Modal */}
