@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Columns2, Plus, Rows2, X } from 'lucide-react';
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Columns2,
+  Download,
+  MoreVertical,
+  Pencil,
+  Pin,
+  PinOff,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { api, streamChatCompletion, type ChatMessageItem } from '@/api/client';
 import { ChatTelemetryBar } from '@/components/chat/ChatTelemetryBar';
@@ -11,20 +24,25 @@ import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
 
 interface SplitChatPaneProps {
-  mode: 'right' | 'down';
-  onToggleMode: () => void;
+  onSplitRight: () => void;
+  onSplitDown: () => void;
   onClose: () => void;
 }
 
-export function SplitChatPane({ mode, onToggleMode, onClose }: SplitChatPaneProps) {
+export function SplitChatPane({ onSplitRight, onSplitDown, onClose }: SplitChatPaneProps) {
   const { config } = useAuthStore();
-  const { selectedModelId, refreshChats } = useChatStore();
+  const { chats, folders, selectedModelId, refreshChats } = useChatStore();
   const { temporaryChat, locale, t } = useUiStore();
   const isZh = locale === 'zh-CN';
   const showTelemetry = config?.features?.chat_telemetry !== false;
 
   const [paneChatId, setPaneChatId] = useState<string | null>(null);
   const [paneTitle, setPaneTitle] = useState('');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [splitSubOpen, setSplitSubOpen] = useState(false);
+
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [prompt, setPrompt] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -40,6 +58,24 @@ export function SplitChatPane({ mode, onToggleMode, onClose }: SplitChatPaneProp
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
+  const currentChat = chats.find((c) => c.id === paneChatId);
+  const folderName = currentChat?.folder_id
+    ? folders.find((f) => f.id === currentChat.folder_id)?.name
+    : null;
+
+  useEffect(() => {
+    if (!menuOpen) {
+      setSplitSubOpen(false);
+      return;
+    }
+    const onDown = () => {
+      setMenuOpen(false);
+      setSplitSubOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
+
   useEffect(() => {
     if (!scrolledUp) {
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -51,6 +87,28 @@ export function SplitChatPane({ mode, onToggleMode, onClose }: SplitChatPaneProp
       abortRef.current?.abort();
     };
   }, []);
+
+  const resetPaneToNew = () => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setPaneChatId(null);
+    setPaneTitle('');
+    setMessages([]);
+    setPrompt('');
+  };
+
+  const commitTitleEdit = async () => {
+    const next = titleDraft.trim();
+    setEditingTitle(false);
+    if (!paneChatId || !next || next === paneTitle) return;
+    try {
+      await api.updateChat(paneChatId, { title: next });
+      setPaneTitle(next);
+      await refreshChats();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const toggleId = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
     setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -246,110 +304,293 @@ export function SplitChatPane({ mode, onToggleMode, onClose }: SplitChatPaneProp
   };
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-gray-900">
-      {/* Minimal Header matching ChatNavbar */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-4">
-        <span className="min-w-0 truncate text-[13.5px] font-normal text-gray-900 dark:text-gray-100">
-          {paneTitle || t('chat.newChat')}
-        </span>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            title={isZh ? '新对话' : 'New Chat'}
-            onClick={() => {
-              abortRef.current?.abort();
-              setStreaming(false);
-              setPaneChatId(null);
-              setPaneTitle('');
-              setMessages([]);
-              setPrompt('');
-            }}
-            className="flex size-7 items-center justify-center rounded-lg text-gray-400 transition hover:bg-black/[0.04] hover:text-gray-800 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
-          >
-            <Plus className="size-3.5" strokeWidth={1.6} />
-          </button>
-          <button
-            type="button"
-            title={
-              mode === 'right'
-                ? isZh
-                  ? '切换为上下分屏'
-                  : 'Switch to Split Down'
-                : isZh
-                  ? '切换为左右分屏'
-                  : 'Switch to Split Right'
-            }
-            onClick={onToggleMode}
-            className="flex size-7 items-center justify-center rounded-lg text-gray-400 transition hover:bg-black/[0.04] hover:text-gray-800 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
-          >
-            {mode === 'right' ? (
-              <Rows2 className="size-3.5" strokeWidth={1.6} />
+    <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950">
+      {/* Symmetrical Top Bar matching ChatNavbar (folder / Title  ...  ⋮  ×) */}
+      <nav className="sticky top-0 z-30 flex h-12 w-full shrink-0 items-center bg-gray-50 px-4 dark:bg-gray-950">
+        <div className="flex w-full min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center text-[13.5px] font-normal">
+            {folderName && (
+              <>
+                <span className="shrink-0 text-gray-500 dark:text-gray-400">{folderName}</span>
+                <span className="mx-2 shrink-0 select-none text-gray-300 dark:text-gray-600">/</span>
+              </>
+            )}
+            {paneChatId && editingTitle ? (
+              <input
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={commitTitleEdit}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitTitleEdit();
+                  if (e.key === 'Escape') setEditingTitle(false);
+                }}
+                className="min-w-0 flex-1 bg-transparent text-[13.5px] font-normal text-gray-800 outline-none dark:text-gray-200"
+              />
             ) : (
-              <Columns2 className="size-3.5" strokeWidth={1.6} />
+              <h1
+                onDoubleClick={() => {
+                  if (!paneChatId) return;
+                  setTitleDraft(paneTitle);
+                  setEditingTitle(true);
+                }}
+                title={paneTitle || t('chat.newChat')}
+                className="min-w-0 cursor-text truncate text-left text-[13.5px] font-normal text-gray-900 dark:text-gray-100"
+              >
+                {paneTitle || t('chat.newChat')}
+              </h1>
             )}
-          </button>
-          <button
-            type="button"
-            title={isZh ? '关闭分屏' : 'Close Split'}
-            onClick={onClose}
-            className="flex size-7 items-center justify-center rounded-lg text-gray-400 transition hover:bg-black/[0.04] hover:text-gray-800 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
-          >
-            <X className="size-3.5" strokeWidth={1.6} />
-          </button>
-        </div>
-      </div>
-
-      {/* Exact same body as main ChatPage */}
-      {messages.length === 0 ? (
-        <div className="flex-1 overflow-y-auto">
-          <Placeholder {...composerProps} />
-        </div>
-      ) : (
-        <>
-          <div
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              setScrolledUp(el.scrollHeight - el.scrollTop - el.clientHeight > 60);
-            }}
-            className="scrollbar-hidden flex-auto overflow-y-auto"
-          >
-            <Messages
-              messages={messages}
-              streaming={streaming}
-              onRegenerate={handleRegenerate}
-              onFeedback={handleFeedback}
-            />
-            <div ref={scrollEndRef} className="h-4" />
           </div>
 
-          <div className="relative z-10 pb-2">
-            <div
-              aria-hidden="true"
-              className={`chat-composer-fade transition-opacity duration-200 ${
-                scrolledUp ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-            {scrolledUp && (
-              <div className="pointer-events-none absolute -top-11 inset-x-0 z-20 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
-                  aria-label={isZh ? '回到底部' : 'Scroll to bottom'}
-                  title={isZh ? '回到底部' : 'Scroll to bottom'}
-                  className="pointer-events-auto flex size-8 items-center justify-center rounded-full bg-white/95 text-gray-600 shadow-[0_4px_14px_rgba(14,56,95,0.14)] ring-1 ring-black/[0.07] backdrop-blur-sm transition hover:bg-gray-50 hover:text-gray-900 dark:bg-[#232327]/95 dark:text-gray-300 dark:ring-white/[0.1] dark:hover:bg-[#2c2c32] dark:hover:text-white"
+          <div className="flex shrink-0 items-center gap-1">
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Chat actions"
+                onClick={() => setMenuOpen((v) => !v)}
+                className="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-850 dark:hover:text-gray-100"
+              >
+                <MoreVertical className="size-4" strokeWidth={1.6} />
+              </button>
+
+              {menuOpen && (
+                <div
+                  onMouseDown={(e) => e.stopPropagation()}
+                  className="absolute top-9 right-0 z-50 w-48 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.2)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
                 >
-                  <ChevronDown className="size-4" strokeWidth={2} />
-                </button>
-              </div>
-            )}
-            <div className="relative z-10">
-              <MessageInput {...composerProps} isEmptyStage={false} />
-              {showTelemetry && <ChatTelemetryBar messages={messages} />}
+                  {paneChatId && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setTitleDraft(paneTitle);
+                          setEditingTitle(true);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        <Pencil className="size-3.5" />
+                        <span>{t('chat.rename')}</span>
+                      </button>
+                      {currentChat && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setMenuOpen(false);
+                            await api.updateChat(paneChatId, { pinned: !currentChat.pinned });
+                            await refreshChats();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        >
+                          {currentChat.pinned ? (
+                            <PinOff className="size-3.5" />
+                          ) : (
+                            <Pin className="size-3.5" />
+                          )}
+                          <span>{currentChat.pinned ? t('chat.unpin') : t('chat.pin')}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMenuOpen(false);
+                          await api.updateChat(paneChatId, { archived: true });
+                          resetPaneToNew();
+                          await refreshChats();
+                          toast.success(isZh ? '已归档对话' : 'Chat archived');
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        <Archive className="size-3.5" />
+                        <span>{isZh ? '归档' : 'Archive'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMenuOpen(false);
+                          const res = await api.shareChat(paneChatId);
+                          await navigator.clipboard.writeText(`${window.location.origin}${res.url}`);
+                          toast.success(t('chat.sharedCopied'));
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        <Share2 className="size-3.5" />
+                        <span>{t('chat.share')}</span>
+                      </button>
+                      <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
+                    </>
+                  )}
+
+                  {/* Split Submenu */}
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setSplitSubOpen(true)}
+                    onMouseLeave={() => setSplitSubOpen(false)}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSplitSubOpen((v) => !v)}
+                      className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left transition ${
+                        splitSubOpen
+                          ? 'bg-black/[0.05] dark:bg-white/[0.08]'
+                          : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Columns2 className="size-3.5" />
+                        <span>{isZh ? '分屏' : 'Split'}</span>
+                      </span>
+                      <ChevronRight className="size-3.5 text-gray-400" />
+                    </button>
+
+                    {splitSubOpen && (
+                      <div className="absolute top-0 right-full z-50 mr-1.5 w-52 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setSplitSubOpen(false);
+                            onSplitRight();
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        >
+                          <span>{isZh ? '向右分屏' : 'Split Right'}</span>
+                          <span className="text-[11px] text-gray-400">Ctrl+D</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setSplitSubOpen(false);
+                            onSplitDown();
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        >
+                          <span>{isZh ? '向下分屏' : 'Split Down'}</span>
+                          <span className="text-[11px] text-gray-400">Ctrl+Shift+D</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setSplitSubOpen(false);
+                            resetPaneToNew();
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        >
+                          <span>{isZh ? '替换为新对话' : 'Replace with New'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {paneChatId && (
+                    <>
+                      <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          const md = messages
+                            .map((m) => `### ${m.role === 'user' ? 'User' : 'iBot'}\n\n${m.content}\n`)
+                            .join('\n---\n\n');
+                          const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${(paneTitle || 'ibot-chat').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}.md`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      >
+                        <Download className="size-3.5" />
+                        <span>{t('chat.export')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMenuOpen(false);
+                          await api.deleteChat(paneChatId);
+                          resetPaneToNew();
+                          await refreshChats();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-red-600 hover:bg-red-500/[0.08] dark:text-red-400"
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>{t('chat.delete')}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              title={isZh ? '关闭此分屏' : 'Close pane'}
+              aria-label={isZh ? '关闭此分屏' : 'Close pane'}
+              className="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-850 dark:hover:text-gray-100"
+            >
+              <X className="size-4" strokeWidth={1.6} />
+            </button>
           </div>
-        </>
-      )}
+        </div>
+      </nav>
+
+      {/* Identical White Canvas Body */}
+      <div className="relative z-10 flex min-h-0 flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white dark:border-white/[0.06] dark:bg-gray-900">
+        {messages.length === 0 ? (
+          <div className="flex-1 overflow-y-auto">
+            <Placeholder {...composerProps} />
+          </div>
+        ) : (
+          <>
+            <div
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                setScrolledUp(el.scrollHeight - el.scrollTop - el.clientHeight > 60);
+              }}
+              className="scrollbar-hidden flex-auto overflow-y-auto"
+            >
+              <Messages
+                messages={messages}
+                streaming={streaming}
+                onRegenerate={handleRegenerate}
+                onFeedback={handleFeedback}
+              />
+              <div ref={scrollEndRef} className="h-4" />
+            </div>
+
+            <div className="relative z-10 pb-2">
+              <div
+                aria-hidden="true"
+                className={`chat-composer-fade transition-opacity duration-200 ${
+                  scrolledUp ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+              {scrolledUp && (
+                <div className="pointer-events-none absolute -top-11 inset-x-0 z-20 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                    aria-label={isZh ? '回到底部' : 'Scroll to bottom'}
+                    title={isZh ? '回到底部' : 'Scroll to bottom'}
+                    className="pointer-events-auto flex size-8 items-center justify-center rounded-full bg-white/95 text-gray-600 shadow-[0_4px_14px_rgba(14,56,95,0.14)] ring-1 ring-black/[0.07] backdrop-blur-sm transition hover:bg-gray-50 hover:text-gray-900 dark:bg-[#232327]/95 dark:text-gray-300 dark:ring-white/[0.1] dark:hover:bg-[#2c2c32] dark:hover:text-white"
+                  >
+                    <ChevronDown className="size-4" strokeWidth={2} />
+                  </button>
+                </div>
+              )}
+              <div className="relative z-10">
+                <MessageInput {...composerProps} isEmptyStage={false} />
+                {showTelemetry && <ChatTelemetryBar messages={messages} />}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

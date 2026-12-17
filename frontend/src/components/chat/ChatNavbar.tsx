@@ -7,13 +7,14 @@ import {
   Download,
   Menu,
   MessageSquareDashed,
-  MoreHorizontal,
+  MoreVertical,
   Pencil,
   Pin,
   PinOff,
   Plus,
   Share2,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type ChatMessageItem } from '@/api/client';
@@ -253,7 +254,7 @@ export function ChatNavbar({
               onClick={() => setMenuOpen((v) => !v)}
               className="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-850 dark:hover:text-gray-100"
             >
-              <MoreHorizontal className="size-4.5" strokeWidth={1.5} />
+              <MoreVertical className="size-4" strokeWidth={1.6} />
             </button>
 
             {menuOpen && (
@@ -420,6 +421,18 @@ export function ChatNavbar({
               </div>
             )}
           </div>
+
+          {splitMode !== 'none' && onCloseSplit && (
+            <button
+              type="button"
+              onClick={onCloseSplit}
+              title={isZh ? '关闭此分屏' : 'Close pane'}
+              aria-label={isZh ? '关闭此分屏' : 'Close pane'}
+              className="flex size-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100/80 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-850 dark:hover:text-gray-100"
+            >
+              <X className="size-4" strokeWidth={1.6} />
+            </button>
+          )}
         </div>
       </div>
     </nav>

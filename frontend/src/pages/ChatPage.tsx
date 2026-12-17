@@ -44,7 +44,6 @@ export function ChatPage() {
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
   const [splitMode, setSplitMode] = useState<'none' | 'right' | 'down'>('none');
-  const [splitKey, setSplitKey] = useState(0);
   const [splitRatio, setSplitRatio] = useState(50);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -318,49 +317,46 @@ export function ChatPage() {
 
   return (
     <div
+      ref={splitContainerRef}
       data-chat-chrome=""
-      className="relative flex h-full min-h-0 w-full flex-col bg-gray-50 dark:bg-gray-950"
+      className={`relative flex h-full min-h-0 w-full overflow-hidden bg-gray-50 dark:bg-gray-950 ${
+        splitMode === 'down' ? 'flex-col' : 'flex-row'
+      }`}
     >
-      <ChatNavbar
-        messages={messages}
-        onSaveTempChat={async () => {
-          setTemporaryChat(false);
-          toast.success(t('chat.persistentMode'));
-        }}
-        onResetNewChat={() => {
-          newChat();
-          navigate('/');
-        }}
-        splitMode={splitMode}
-        onSplitRight={() => setSplitMode('right')}
-        onSplitDown={() => setSplitMode('down')}
-        onReplaceWithNew={() => {
-          if (splitMode !== 'none') {
-            setSplitKey((k) => k + 1);
-          } else {
+      {/* Primary Pane (includes its own full top bar + white canvas) */}
+      <div
+        style={
+          splitMode === 'right'
+            ? { width: `${splitRatio}%`, flex: 'none' }
+            : splitMode === 'down'
+              ? { height: `${splitRatio}%`, flex: 'none' }
+              : undefined
+        }
+        className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      >
+        <ChatNavbar
+          messages={messages}
+          onSaveTempChat={async () => {
+            setTemporaryChat(false);
+            toast.success(t('chat.persistentMode'));
+          }}
+          onResetNewChat={() => {
             newChat();
             navigate('/');
-          }
-        }}
-        onCloseSplit={() => setSplitMode('none')}
-      />
+          }}
+          splitMode={splitMode}
+          onSplitRight={() => setSplitMode('right')}
+          onSplitDown={() => setSplitMode('down')}
+          onReplaceWithNew={() => {
+            newChat();
+            navigate('/');
+          }}
+          onCloseSplit={() => setSplitMode('none')}
+        />
 
-      <div
-        ref={splitContainerRef}
-        className={`relative z-10 flex min-h-0 flex-auto overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900 ${
-          splitMode === 'down' ? 'flex-col' : 'flex-row'
-        }`}
-      >
         <div
           id="chat-pane"
-          style={
-            splitMode === 'right'
-              ? { width: `${splitRatio}%`, flex: 'none' }
-              : splitMode === 'down'
-                ? { height: `${splitRatio}%`, flex: 'none' }
-                : undefined
-          }
-          className="relative flex min-h-0 min-w-0 flex-auto flex-col overflow-hidden"
+          className="relative z-10 flex min-h-0 flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900"
         >
         {messages.length === 0 ? (
           <div className="flex-1 overflow-y-auto">
@@ -421,26 +417,25 @@ export function ChatPage() {
           </>
         )}
         </div>
-
-        {splitMode !== 'none' && (
-          <>
-            <div
-              onPointerDown={startSplitResize}
-              role="separator"
-              aria-orientation={splitMode === 'right' ? 'vertical' : 'horizontal'}
-              className={`shrink-0 bg-black/[0.06] transition-colors hover:bg-[#0e385f]/35 dark:bg-white/[0.08] dark:hover:bg-[#2a689e]/60 ${
-                splitMode === 'right' ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize'
-              }`}
-            />
-            <SplitChatPane
-              key={splitKey}
-              mode={splitMode}
-              onToggleMode={() => setSplitMode((m) => (m === 'right' ? 'down' : 'right'))}
-              onClose={() => setSplitMode('none')}
-            />
-          </>
-        )}
       </div>
+
+      {splitMode !== 'none' && (
+        <>
+          <div
+            onPointerDown={startSplitResize}
+            role="separator"
+            aria-orientation={splitMode === 'right' ? 'vertical' : 'horizontal'}
+            className={`shrink-0 bg-black/[0.06] transition-colors hover:bg-[#0e385f]/35 dark:bg-white/[0.08] dark:hover:bg-[#2a689e]/60 ${
+              splitMode === 'right' ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize'
+            }`}
+          />
+          <SplitChatPane
+            onSplitRight={() => setSplitMode('right')}
+            onSplitDown={() => setSplitMode('down')}
+            onClose={() => setSplitMode('none')}
+          />
+        </>
+      )}
     </div>
   );
 }
