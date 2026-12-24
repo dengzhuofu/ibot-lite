@@ -1,4 +1,6 @@
-# Environment & secrets
+# =============================================================================
+# Environment & Secrets
+# =============================================================================
 .env
 .env.*
 !.env.example
@@ -8,65 +10,140 @@
 *.local
 *.pem
 *.key
+*.crt
+*.p12
+*.pfx
+*.jks
+*.secret
+secrets/
 
-# Runtime data, uploads, logs, PIDs & vector stores
+# =============================================================================
+# Runtime Data, Uploads, Logs, PIDs, Backups & Vector Stores
+# =============================================================================
 data/
 backend/data/
 uploads/
+backend/uploads/
 chroma/
 chroma_db/
 logs/
+backend/logs/
+backups/
+tmp/
+temp/
+scratch/
 *.log
 *.pid
+*.pid.lock
+*.sock
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 *.sqlite3
 *.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
 *.db
 *.db-shm
 *.db-wal
+*.dump
+*.sql.gz
 
-# Python
+# =============================================================================
+# Python / Backend
+# =============================================================================
 __pycache__/
 *.py[cod]
 *$py.class
+.Python
 *.egg-info/
+*.egg
 .eggs/
 build/
 dist/
+pip-wheel-metadata/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.tox/
+.nox/
+.uv/
+.uv-cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+pytestdebug.log
 venv/
 .venv/
+env/
 
-# Node & Frontend build / test artifacts
+# =============================================================================
+# Node & Frontend Build / Test Artifacts
+# =============================================================================
 node_modules/
 frontend/dist/
+frontend/dist-ssr/
 frontend/.vite/
 .vite/
 .cache/
 .eslintcache
+.npm/
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 coverage/
+*.lcov
 playwright-report/
 test-results/
 *.tsbuildinfo
 
-# Temporary & backup files
+# =============================================================================
+# AI Assistant & Local Tooling Directories
+# =============================================================================
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.trae/
+.windsurf/
+CLAUDE.local.md
+
+# =============================================================================
+# OS & IDE / Editor
+# =============================================================================
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
+.vscode/
+.idea/
+.fleet/
+.vs/
+*.code-workspace
+*.sublime-project
+*.sublime-workspace
+
+# =============================================================================
+# Temporary & Backup Files
+# =============================================================================
 *.tmp
 *.bak
 *.orig
+*.rej
 *.swp
 *.swo
 *~
 
-# OS & IDE
-.DS_Store
-Thumbs.db
-desktop.ini
-.vscode/
-.idea/
-
-# Local helper binaries (e.g. cloudflared)
+# =============================================================================
+# Local Helper Binaries (e.g. cloudflared)
+# =============================================================================
 scripts/bin/
+*.exe
