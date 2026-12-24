@@ -15,7 +15,7 @@ import {
   EyeOff,
   FileText,
   Folder,
-  Grid,
+  Globe,
   LayoutGrid,
   Link2,
   List,
@@ -114,7 +114,7 @@ export function WorkspacePage() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { loadWorkspaceMeta, newChat, setSelectedModelId } = useChatStore();
-  const { locale } = useUiStore();
+  const { locale, openSettings } = useUiStore();
   const isZh = locale === 'zh-CN';
   const isAdmin = user?.role === 'admin';
   const workspacePerms = user?.permissions?.workspace || {};
@@ -172,6 +172,7 @@ export function WorkspacePage() {
     id: string;
     name: string;
     grants: AccessGrant[];
+    allowWriteRole?: boolean;
     allowPublicWrite?: boolean;
   } | null>(null);
 
@@ -208,9 +209,6 @@ export function WorkspacePage() {
   const [kbVectorDb, setKbVectorDb] = useState<'pgvector' | 'chroma' | 'milvus' | 'qdrant'>('pgvector');
   const [kbChunkSize, setKbChunkSize] = useState(1000);
   const [kbChunkOverlap, setKbChunkOverlap] = useState(150);
-  const [kbIsExternal, setKbIsExternal] = useState(false);
-  const [kbExternalEndpoint, setKbExternalEndpoint] = useState('');
-  const [kbExternalKey, setKbExternalKey] = useState('');
   const [kbMaxFiles, setKbMaxFiles] = useState('');
   const [kbMaxSizeMb, setKbMaxSizeMb] = useState('');
   const [kbGrants, setKbGrants] = useState<AccessGrant[]>([]);
@@ -292,6 +290,27 @@ export function WorkspacePage() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  useEffect(() => {
+    const onKnowledgeChanged = () => {
+      void Promise.all([loadAll(), loadWorkspaceMeta()]);
+      if (selectedKb?.id) {
+        api
+          .getKnowledgeDetail(selectedKb.id)
+          .then(setSelectedKb)
+          .catch(() => setSelectedKb(null));
+      }
+    };
+    const onExtensionsChanged = () => {
+      void Promise.all([loadAll(), loadWorkspaceMeta()]);
+    };
+    window.addEventListener('ibot:knowledge-changed', onKnowledgeChanged);
+    window.addEventListener('ibot:extensions-changed', onExtensionsChanged);
+    return () => {
+      window.removeEventListener('ibot:knowledge-changed', onKnowledgeChanged);
+      window.removeEventListener('ibot:extensions-changed', onExtensionsChanged);
+    };
+  }, [selectedKb?.id]);
 
   useEffect(() => {
     setSearchQuery('');
@@ -574,19 +593,12 @@ export function WorkspacePage() {
         vector_db: kbVectorDb,
         chunk_size: kbChunkSize,
         chunk_overlap: kbChunkOverlap,
-        is_external: kbIsExternal,
-        external_config: kbIsExternal
-          ? { endpoint: kbExternalEndpoint.trim(), api_key: kbExternalKey.trim() }
-          : {},
         meta,
         access_grants: kbGrants,
       });
       setKbModalOpen(false);
       setKbName('');
       setKbDesc('');
-      setKbIsExternal(false);
-      setKbExternalEndpoint('');
-      setKbExternalKey('');
       setKbMaxFiles('');
       setKbMaxSizeMb('');
       setKbGrants([]);
@@ -741,7 +753,7 @@ export function WorkspacePage() {
     { key: 'knowledge', label: isZh ? '知识库' : 'Knowledge', icon: BookOpen },
     { key: 'prompts', label: isZh ? '提示词' : 'Prompts', icon: FileText },
     { key: 'skills', label: isZh ? '技能' : 'Skills', icon: Zap },
-    { key: 'apps', label: 'APP', icon: Grid },
+    { key: 'apps', label: 'APP', icon: LayoutGrid },
     { key: 'tools', label: isZh ? '工具' : 'Tools', icon: Wrench },
   ];
   const tabItems = allTabItems.filter((item) => canAccessTab(item.key));
@@ -1202,7 +1214,7 @@ export function WorkspacePage() {
       />
 
       {/* Top Navigation Bar matching workspace/+layout.svelte & 01_models_grid.png */}
-      <nav className="shrink-0 px-4 pt-4 pb-3 select-none sm:px-6">
+      <nav data-retro-nav className="shrink-0 px-4 pt-4 pb-3 select-none sm:px-6">
         <div className="flex w-full items-center gap-3">
           <div className="scrollbar-none flex min-w-0 items-center gap-5 overflow-x-auto py-0.5 md:gap-7">
             {tabItems.map((item) => {
@@ -1596,7 +1608,10 @@ export function WorkspacePage() {
               ) : (
                 /* List View matching 07_models_list_view.png */
                 <div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_9rem_7rem_6rem] items-center gap-x-4 px-2 py-1 text-xs text-gray-500 dark:text-gray-400">
+                  <div
+                    data-retro-table-header
+                    className="grid grid-cols-[minmax(0,1fr)_9rem_7rem_6rem] items-center gap-x-4 px-2 py-1 text-xs text-gray-500 dark:text-gray-400"
+                  >
                     <span>{isZh ? '名称' : 'Name'}</span>
                     <span className="hidden sm:block">{isZh ? '所有者' : 'Owner'}</span>
                     <span className="hidden md:block">{isZh ? '更新于' : 'Updated at'}</span>
@@ -1724,9 +1739,11 @@ export function WorkspacePage() {
             <KnowledgeDetailView
               kb={selectedKb}
               isZh={isZh}
+              isAdmin={isAdmin}
               canShare={canShareResource('knowledge')}
               canSharePublic={canSharePublicResource('knowledge')}
               onBack={() => setSelectedKb(null)}
+              onManageExternal={() => openSettings('admin:integrations')}
               onRefresh={async () => {
                 await openKnowledgeDetail(selectedKb.id);
                 await Promise.all([loadAll(), loadWorkspaceMeta()]);
@@ -1734,7 +1751,7 @@ export function WorkspacePage() {
             />
           ) : (
             <div>
-              {/* Knowledge Toolbar matching 11_knowledge_grid.png */}
+              {/* Knowledge Toolbar */}
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs">
                   {(
@@ -1757,23 +1774,58 @@ export function WorkspacePage() {
                       {item.label}
                     </button>
                   ))}
+                  {kbSourceFilter === 'external' && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => openSettings('admin:integrations')}
+                      className="ml-1 inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#0e385f]/[0.08] px-2.5 py-1 text-[11.5px] font-medium text-[#0e385f] transition hover:bg-[#0e385f]/[0.14] dark:bg-[#84bdf0]/15 dark:text-[#84bdf0]"
+                    >
+                      <Globe className="size-3" />
+                      <span>{isZh ? '管理外部知识源' : 'Manage Sources'}</span>
+                    </button>
+                  )}
                 </div>
                 {renderSharedRightToolbar(isZh ? '搜索知识库' : 'Search Knowledge')}
               </div>
 
               {filteredKbs.length === 0 ? (
-                <EmptyState
-                  variant="page"
-                  icon={<BookOpen className="size-5" strokeWidth={1.6} />}
-                  title={isZh ? '暂无知识库' : 'No knowledge bases yet'}
-                  description={
-                    isZh
-                      ? '上传文档构建向量检索知识库，供智能体与对话引用'
-                      : 'Upload documents to build searchable knowledge bases'
-                  }
-                  actionLabel={isZh ? '创建知识库' : 'New Knowledge'}
-                  onAction={() => setKbModalOpen(true)}
-                />
+                kbSourceFilter === 'external' ? (
+                  <EmptyState
+                    variant="page"
+                    icon={<Globe className="size-5" strokeWidth={1.6} />}
+                    title={isZh ? '暂无已连接的外部知识库' : 'No connected external knowledge bases'}
+                    description={
+                      isAdmin
+                        ? isZh
+                          ? '前往管理后台「集成 → 外部知识库源」接入 Qdrant、Milvus、pgvector 或 HTTP 检索接口'
+                          : 'Connect Qdrant, Milvus, pgvector, or HTTP retrieval sources in Admin Settings -> Integrations'
+                        : isZh
+                          ? '外部知识库由管理员在系统集成中统一接入并授权使用'
+                          : 'External knowledge sources are configured and shared by administrators'
+                    }
+                    actionLabel={
+                      isAdmin
+                        ? isZh
+                          ? '前往管理后台接入'
+                          : 'Connect in Admin Settings'
+                        : undefined
+                    }
+                    onAction={isAdmin ? () => openSettings('admin:integrations') : undefined}
+                  />
+                ) : (
+                  <EmptyState
+                    variant="page"
+                    icon={<BookOpen className="size-5" strokeWidth={1.6} />}
+                    title={isZh ? '暂无知识库' : 'No knowledge bases yet'}
+                    description={
+                      isZh
+                        ? '上传文档构建向量检索知识库，供智能体与对话引用'
+                        : 'Upload documents to build searchable knowledge bases'
+                    }
+                    actionLabel={isZh ? '创建知识库' : 'New Knowledge'}
+                    onAction={() => setKbModalOpen(true)}
+                  />
+                )
               ) : (
                 <div
                   className={
@@ -1782,77 +1834,125 @@ export function WorkspacePage() {
                       : 'space-y-1.5'
                   }
                 >
-                  {filteredKbs.map((kb) => (
-                    <div
-                      key={kb.id}
-                      onClick={() => openKnowledgeDetail(kb.id)}
-                      className="group relative flex cursor-pointer flex-col rounded-2xl bg-gray-50 p-4 transition hover:bg-gray-100/90 dark:bg-gray-850/65 dark:hover:bg-gray-850"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="truncate text-[0.875rem] font-medium text-gray-900 group-hover:underline dark:text-white">
-                            {kb.name}
-                          </span>
-                          <VisibilityBadge accessGrants={kb.access_grants} isZh={isZh} />
-                          <span className="shrink-0 text-xs text-gray-400">
-                            {isZh ? `${kb.file_count} 个文件` : `${kb.file_count} files`}
-                          </span>
+                  {filteredKbs.map((kb) => {
+                    const isExt = Boolean(kb.is_external);
+                    const extEnabled = kb.external_info?.enabled !== false;
+                    const extProvider = kb.external_info?.provider;
+                    const extSourceName = kb.external_info?.source?.name;
+                    const canManage = isExt ? isAdmin || kb.can_manage === true : kb.write_access !== false;
+
+                    return (
+                      <div
+                        key={kb.id}
+                        onClick={() => openKnowledgeDetail(kb.id)}
+                        className={`group relative flex cursor-pointer flex-col rounded-2xl bg-gray-50 p-4 transition hover:bg-gray-100/90 dark:bg-gray-850/65 dark:hover:bg-gray-850 ${
+                          isExt && !extEnabled ? 'opacity-65' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {isExt && (
+                              <Globe className="size-3.5 shrink-0 text-[#0e385f] dark:text-[#84bdf0]" />
+                            )}
+                            <span className="truncate text-[0.875rem] font-medium text-gray-900 group-hover:underline dark:text-white">
+                              {kb.name}
+                            </span>
+                            <VisibilityBadge accessGrants={kb.access_grants} isZh={isZh} />
+                            {!isExt ? (
+                              <span className="shrink-0 text-xs text-gray-400">
+                                {isZh ? `${kb.file_count} 个文件` : `${kb.file_count} files`}
+                              </span>
+                            ) : (
+                              <span className="shrink-0 rounded-full bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-white/[0.08] dark:text-gray-300">
+                                {extProvider === 'custom_http'
+                                  ? 'HTTP'
+                                  : extProvider || (isZh ? '已连接' : 'Connected')}
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {canManage && canShareResource('knowledge') && (
+                              <button
+                                type="button"
+                                title={isZh ? '共享与权限' : 'Sharing & Permissions'}
+                                onClick={() =>
+                                  setResourceAccessTarget({
+                                    kind: 'knowledge',
+                                    id: kb.id,
+                                    name: kb.name,
+                                    grants: kb.access_grants || [],
+                                    allowWriteRole: !isExt,
+                                    allowPublicWrite: false,
+                                  })
+                                }
+                                className="rounded-lg p-1 text-gray-400 hover:bg-black/[0.05] hover:text-gray-900 dark:hover:text-white"
+                              >
+                                <Shield className="size-3.5" />
+                              </button>
+                            )}
+                            {canManage && (
+                              <button
+                                type="button"
+                                title={isZh ? '删除' : 'Delete'}
+                                onClick={() =>
+                                  setConfirmDelete({
+                                    title: isExt
+                                      ? isZh
+                                        ? '移除外部知识库？'
+                                        : 'Remove External Knowledge?'
+                                      : isZh
+                                        ? '删除知识库？'
+                                        : 'Delete Knowledge Base?',
+                                    message: isExt
+                                      ? isZh
+                                        ? `确定移除外部知识库“${kb.name}”？不会影响外部服务器原始数据。`
+                                        : `Remove connected knowledge "${kb.name}"? Remote data will not be affected.`
+                                      : isZh
+                                        ? `确定永久删除知识库“${kb.name}”及其全部向量索引？`
+                                        : `Delete "${kb.name}" and all indexed chunks?`,
+                                    onConfirm: async () => {
+                                      await api.deleteKnowledge(kb.id);
+                                      await Promise.all([loadAll(), loadWorkspaceMeta()]);
+                                      toast.success(isZh ? '已删除知识库' : 'Knowledge base deleted');
+                                    },
+                                  })
+                                }
+                                className="rounded-lg p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div
-                          className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {kb.write_access !== false && canShareResource('knowledge') && (
-                            <button
-                              type="button"
-                              title={isZh ? '共享与权限' : 'Sharing & Permissions'}
-                              onClick={() =>
-                                setResourceAccessTarget({
-                                  kind: 'knowledge',
-                                  id: kb.id,
-                                  name: kb.name,
-                                  grants: kb.access_grants || [],
-                                  allowPublicWrite: false,
-                                })
-                              }
-                              className="rounded-lg p-1 text-gray-400 hover:bg-black/[0.05] hover:text-gray-900 dark:hover:text-white"
-                            >
-                              <Shield className="size-3.5" />
-                            </button>
-                          )}
-                          {kb.write_access !== false && (
-                            <button
-                              type="button"
-                              title={isZh ? '删除' : 'Delete'}
-                              onClick={() =>
-                                setConfirmDelete({
-                                  title: isZh ? '删除知识库？' : 'Delete Knowledge Base?',
-                                  message: isZh
-                                    ? `确定永久删除知识库“${kb.name}”及其全部向量索引？`
-                                    : `Delete "${kb.name}" and all indexed chunks?`,
-                                  onConfirm: async () => {
-                                    await api.deleteKnowledge(kb.id);
-                                    await Promise.all([loadAll(), loadWorkspaceMeta()]);
-                                    toast.success(isZh ? '已删除知识库' : 'Knowledge base deleted');
-                                  },
-                                })
-                              }
-                              className="rounded-lg p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          )}
+                        <p className="mt-2 line-clamp-2 min-h-[2rem] text-xs leading-5 text-gray-500 dark:text-gray-400">
+                          {kb.description ||
+                            (isExt
+                              ? extSourceName
+                                ? `${extProvider || 'external'} · ${extSourceName}`
+                                : isZh
+                                  ? '只读外部知识源'
+                                  : 'Read-only connected knowledge source'
+                              : `${kb.vector_db} · chunk ${kb.chunk_size}`)}
+                        </p>
+                        <div className="mt-3 flex items-center justify-between text-xs text-gray-400">
+                          <div className="flex items-center gap-1.5">
+                            <span>
+                              {isExt ? (isZh ? '只读' : 'Read only') : kb.vector_db}
+                            </span>
+                            {isExt && !extEnabled && (
+                              <span className="rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                                {isZh ? '已停用' : 'Disabled'}
+                              </span>
+                            )}
+                          </div>
+                          <span>{formatRelativeTime(kb.updated_at, isZh)}</span>
                         </div>
                       </div>
-                      <p className="mt-2 line-clamp-2 min-h-[2rem] text-xs leading-5 text-gray-500 dark:text-gray-400">
-                        {kb.description || `${kb.vector_db} · chunk ${kb.chunk_size}`}
-                      </p>
-                      <div className="mt-3 flex items-center justify-between text-xs text-gray-400">
-                        <span>{kb.is_external ? (isZh ? '只读' : 'Read only') : kb.vector_db}</span>
-                        <span>{formatRelativeTime(kb.updated_at, isZh)}</span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -2463,7 +2563,7 @@ export function WorkspacePage() {
                                 onClick={() =>
                                   setExpandedMcpId(expandedMcpId === srv.id ? null : srv.id)
                                 }
-                                className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] text-gray-600 ring-1 ring-black/[0.06] hover:text-[#0e385f]"
+                                className="inline-flex items-center gap-1 rounded-full bg-black/[0.045] px-2.5 py-0.5 text-[11px] text-gray-600 transition hover:bg-black/[0.08] hover:text-[#0e385f] dark:bg-white/[0.08] dark:text-gray-300"
                               >
                                 <Play className="size-2.5" />
                                 <span>
@@ -2477,7 +2577,7 @@ export function WorkspacePage() {
                                 </span>
                               </button>
                               {expandedMcpId === srv.id && (
-                                <div className="mt-2 max-h-36 space-y-1 overflow-y-auto rounded-xl bg-white p-2 ring-1 ring-black/[0.06]">
+                                <div className="mt-2 max-h-36 space-y-1 overflow-y-auto rounded-xl bg-white p-2 shadow-2xs dark:bg-gray-900/70">
                                   {srv.cached_tools.map((ct) => (
                                     <button
                                       key={ct.name}
@@ -2784,7 +2884,7 @@ export function WorkspacePage() {
         />
       )}
 
-      {/* Create Knowledge Base Modal (Local or Connected External KB + file limits) */}
+      {/* Create Knowledge Base Modal (Local Knowledge Base; external sources managed in Admin Settings) */}
       <Modal
         open={kbModalOpen}
         onClose={() => setKbModalOpen(false)}
@@ -2792,26 +2892,25 @@ export function WorkspacePage() {
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleCreateKb} className="space-y-4">
-          <div className="flex items-center gap-1.5 rounded-full bg-gray-100 p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setKbIsExternal(false)}
-              className={`flex-1 rounded-full py-1.5 font-medium transition ${
-                !kbIsExternal ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'
-              }`}
-            >
-              {isZh ? '本地知识库' : 'Local Knowledge'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setKbIsExternal(true)}
-              className={`flex-1 rounded-full py-1.5 font-medium transition ${
-                kbIsExternal ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'
-              }`}
-            >
-              {isZh ? '已连接外部知识源' : 'Connected External'}
-            </button>
-          </div>
+          {isAdmin && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-black/[0.03] px-3.5 py-2.5 text-[11.5px] text-gray-500 dark:bg-white/[0.04] dark:text-gray-400">
+              <span>
+                {isZh
+                  ? '如需接入 Qdrant / Milvus / pgvector 等外部知识库？'
+                  : 'Need to connect Qdrant, Milvus, or pgvector?'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setKbModalOpen(false);
+                  openSettings('admin:integrations');
+                }}
+                className="shrink-0 font-medium text-[#0e385f] hover:underline dark:text-[#84bdf0]"
+              >
+                {isZh ? '前往集成设置 →' : 'Admin Integrations →'}
+              </button>
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300">
@@ -2839,28 +2938,6 @@ export function WorkspacePage() {
               className="w-full rounded-xl bg-gray-100/80 px-3.5 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:bg-gray-100 dark:bg-white/[0.06] dark:text-white"
             />
           </div>
-
-          {kbIsExternal && (
-            <div className="space-y-2.5 rounded-2xl bg-gray-50 p-3.5">
-              <div className="text-xs font-medium text-gray-700">
-                {isZh ? '外部检索接口配置' : 'External Retrieval Endpoint'}
-              </div>
-              <input
-                required
-                value={kbExternalEndpoint}
-                onChange={(e) => setKbExternalEndpoint(e.target.value)}
-                placeholder="https://kb-service.company.com/api/query"
-                className="h-9 w-full rounded-xl bg-white px-3 text-xs outline-none ring-1 ring-black/[0.06]"
-              />
-              <input
-                type="password"
-                value={kbExternalKey}
-                onChange={(e) => setKbExternalKey(e.target.value)}
-                placeholder="API Key / Bearer Token (optional)"
-                className="h-9 w-full rounded-xl bg-white px-3 text-xs outline-none ring-1 ring-black/[0.06]"
-              />
-            </div>
-          )}
 
           <AccessControlPanel
             accessGrants={kbGrants}
@@ -3348,7 +3425,11 @@ export function WorkspacePage() {
                 )
             : false
         }
-        allowWriteRole={resourceAccessTarget?.kind !== 'mcp'}
+        allowWriteRole={
+          resourceAccessTarget?.allowWriteRole !== undefined
+            ? resourceAccessTarget.allowWriteRole
+            : resourceAccessTarget?.kind !== 'mcp'
+        }
         allowPublicWrite={Boolean(resourceAccessTarget?.allowPublicWrite)}
         onSave={async (grants) => {
           if (!resourceAccessTarget) return;

@@ -1,26 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   CheckCircle2,
   Database,
   Download,
-  Plus,
-  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { notifyUpdated } from '@/utils/notify';
-import { api, type McpServerItem } from '@/api/client';
-import { Modal } from '@/components/ui/Modal';
+import { api } from '@/api/client';
 import {
   PillSelect,
   PillSwitch,
-  PrimaryPillButton,
   SecondaryPillButton,
   SettingRow,
   SettingSection,
 } from '@/components/ui/SettingPrimitives';
 import { ConfirmDialog } from '@/components/workspace/ConfirmDialog';
+import { ExternalKnowledgeSection } from '@/components/settings/admin/ExternalKnowledgeSection';
+import { GlobalMcpSection } from '@/components/settings/admin/GlobalMcpSection';
 import type { AdminSectionProps } from '@/components/settings/admin/AdminSystemTabs';
 import { useUiStore } from '@/stores/ui';
 
@@ -334,9 +331,28 @@ export function AdminDocumentsTab({ section, onChange }: AdminSectionProps) {
           <input
             value={String(section.embedding_model || 'local-384')}
             onChange={(e) => onChange('embedding_model', e.target.value)}
-            placeholder="text-embedding-3-small / bge-m3"
+            placeholder="text-embedding-3-small / sentence-transformers/all-MiniLM-L6-v2"
             className={inputCls}
           />
+        </SettingRow>
+        <SettingRow
+          label={isZh ? '查询 / 内容向量前缀 (可选)' : 'Query / Content Prefix (Optional)'}
+          description={isZh ? '用于 BGE / E5 等需前缀指令的模型，普通模型留空' : 'Optional instruction prefixes for BGE/E5 models'}
+        >
+          <div className="flex items-center gap-2">
+            <input
+              value={String(section.embedding_query_prefix || '')}
+              onChange={(e) => onChange('embedding_query_prefix', e.target.value)}
+              placeholder="Query prefix"
+              className="h-8 w-32 rounded-xl bg-black/[0.04] px-2.5 text-xs outline-none transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09]"
+            />
+            <input
+              value={String(section.embedding_content_prefix || '')}
+              onChange={(e) => onChange('embedding_content_prefix', e.target.value)}
+              placeholder="Content prefix"
+              className="h-8 w-32 rounded-xl bg-black/[0.04] px-2.5 text-xs outline-none transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09]"
+            />
+          </div>
         </SettingRow>
         <SettingRow label={isZh ? '批大小 / 并发请求数' : 'Batch Size / Concurrency'}>
           <div className="flex items-center gap-2">
@@ -619,160 +635,17 @@ export function AdminWebSearchTab({ section, onChange }: AdminSectionProps) {
 }
 
 /* ============================================================================
- * 3. Admin -> Integrations (Global MCP overview + External Knowledge Sources)
+ * 3. Admin -> Integrations (Global MCP Servers + External Knowledge Sources)
  * ========================================================================== */
-interface ExternalKnowledgeSource {
-  id: string;
-  name: string;
-  provider: string;
-  description: string;
-  endpoint: string;
-  api_key: string;
-  timeout: number;
-  enabled: boolean;
-}
-
 export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
   const { locale } = useUiStore();
   const isZh = locale === 'zh-CN';
-  const [mcps, setMcps] = useState<McpServerItem[]>([]);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<ExternalKnowledgeSource | null>(null);
-  const [ekName, setEkName] = useState('');
-  const [ekProvider, setEkProvider] = useState('custom');
-  const [ekDesc, setEkDesc] = useState('');
-  const [ekEndpoint, setEkEndpoint] = useState('');
-  const [ekKey, setEkKey] = useState('');
-  const [ekTimeout, setEkTimeout] = useState(15);
-  const [ekTestResult, setEkTestResult] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const sources = Array.isArray(section.external_knowledge_sources)
-    ? (section.external_knowledge_sources as ExternalKnowledgeSource[])
-    : [];
-
-  useEffect(() => {
-    api.listMcpServers().then(setMcps).catch(() => {});
-  }, []);
-
-  const openSourceModal = (src: ExternalKnowledgeSource | null) => {
-    setEditing(src);
-    setEkName(src?.name || '');
-    setEkProvider(src?.provider || 'custom');
-    setEkDesc(src?.description || '');
-    setEkEndpoint(src?.endpoint || '');
-    setEkKey(src?.api_key || '');
-    setEkTimeout(src?.timeout || 15);
-    setEkTestResult(null);
-    setModalOpen(true);
-  };
 
   return (
     <div className="space-y-5">
-      <SettingSection
-        title={isZh ? '全局 MCP 工具服务' : 'Global MCP Servers'}
-        description={isZh ? '详细新增与工具调试可在「工作空间 → 工具」中管理' : 'Manage full MCP server configuration in Workspace -> Tools'}
-      >
-        {mcps.length === 0 ? (
-          <div className="px-4 py-5 text-center text-xs text-gray-400">
-            {isZh ? '暂无 MCP 服务' : 'No MCP servers configured'}
-          </div>
-        ) : (
-          mcps.map((m) => (
-            <SettingRow
-              key={m.id}
-              label={m.name}
-              description={`${m.url} · ${(m.cached_tools || []).length} tools`}
-            >
-              <div className="flex items-center gap-2">
-                <SecondaryPillButton
-                  type="button"
-                  onClick={async () => {
-                    const res = await api.syncMcpServer(m.id);
-                    toast.success(`Synced ${res.count} tools`);
-                    setMcps(await api.listMcpServers());
-                  }}
-                >
-                  <RefreshCw className="size-3" />
-                  <span>{isZh ? '同步' : 'Sync'}</span>
-                </SecondaryPillButton>
-                <PillSwitch
-                  checked={m.is_active}
-                  onChange={async (v) => {
-                    try {
-                      await api.updateMcpServer(m.id, { is_active: v });
-                      setMcps(await api.listMcpServers());
-                      notifyUpdated(
-                        isZh,
-                        v
-                          ? isZh
-                            ? `已启用 MCP「${m.name}」`
-                            : `Enabled "${m.name}"`
-                          : isZh
-                            ? `已停用 MCP「${m.name}」`
-                            : `Disabled "${m.name}"`
-                      );
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
-                />
-              </div>
-            </SettingRow>
-          ))
-        )}
-      </SettingSection>
+      <GlobalMcpSection />
 
-      <SettingSection
-        title={isZh ? '外部知识库源 (External Knowledge)' : 'External Knowledge Sources'}
-        description={isZh ? '接入 Dify、RAGFlow、SharePoint 或企业自建检索接口，支持保存前测试查询' : 'Connect external RAG endpoints with live query testing'}
-      >
-        <div className="flex justify-end px-4 py-3">
-          <PrimaryPillButton type="button" onClick={() => openSourceModal(null)}>
-            <Plus className="size-3.5" />
-            <span>{isZh ? '添加外部知识源' : 'Add Knowledge Source'}</span>
-          </PrimaryPillButton>
-        </div>
-        {sources.length === 0 ? (
-          <div className="px-4 py-6 text-center text-xs text-gray-400">
-            {isZh ? '暂未配置外部知识库连接' : 'No external knowledge sources configured'}
-          </div>
-        ) : (
-          sources.map((src) => (
-            <SettingRow
-              key={src.id}
-              label={`${src.name} (${src.provider})`}
-              description={src.endpoint}
-            >
-              <div className="flex items-center gap-2">
-                <PillSwitch
-                  checked={src.enabled}
-                  onChange={(v) =>
-                    onChange(
-                      'external_knowledge_sources',
-                      sources.map((x) => (x.id === src.id ? { ...x, enabled: v } : x))
-                    )
-                  }
-                />
-                <SecondaryPillButton type="button" onClick={() => openSourceModal(src)}>
-                  {isZh ? '编辑' : 'Edit'}
-                </SecondaryPillButton>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange(
-                      'external_knowledge_sources',
-                      sources.filter((x) => x.id !== src.id)
-                    )
-                  }
-                  className="rounded-full p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </div>
-            </SettingRow>
-          ))
-        )}
-      </SettingSection>
+      <ExternalKnowledgeSection />
 
       <SettingSection title={isZh ? '用户级集成权限' : 'User Integrations'}>
         <SettingRow label={isZh ? '允许用户添加个人外部工具服务' : 'Allow Direct User Integrations'}>
@@ -782,123 +655,6 @@ export function AdminIntegrationsTab({ section, onChange }: AdminSectionProps) {
           />
         </SettingRow>
       </SettingSection>
-
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editing ? (isZh ? '编辑外部知识源' : 'Edit Knowledge Source') : isZh ? '添加外部知识源' : 'Add Knowledge Source'}
-        size="md"
-      >
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <input
-              value={ekName}
-              onChange={(e) => setEkName(e.target.value)}
-              placeholder={isZh ? '名称 (如：研发知识库)' : 'Name'}
-              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
-            />
-            <PillSelect
-              value={ekProvider}
-              onChange={setEkProvider}
-              options={[
-                { value: 'custom', label: 'Custom HTTP RAG' },
-                { value: 'dify', label: 'Dify Knowledge API' },
-                { value: 'ragflow', label: 'RAGFlow' },
-                { value: 'sharepoint', label: 'SharePoint / Graph' },
-              ]}
-            />
-          </div>
-          <input
-            value={ekEndpoint}
-            onChange={(e) => setEkEndpoint(e.target.value)}
-            placeholder="https://rag.internal/api/v1/retrieve"
-            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
-          />
-          <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
-            <input
-              type="password"
-              value={ekKey}
-              onChange={(e) => setEkKey(e.target.value)}
-              placeholder="API Key / Bearer Token"
-              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
-            />
-            <input
-              type="number"
-              min={3}
-              max={60}
-              value={ekTimeout}
-              onChange={(e) => setEkTimeout(Number(e.target.value) || 15)}
-              placeholder="Timeout (s)"
-              className="h-9 rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
-            />
-          </div>
-          <input
-            value={ekDesc}
-            onChange={(e) => setEkDesc(e.target.value)}
-            placeholder={isZh ? '描述 (可选)' : 'Description'}
-            className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-xs outline-none"
-          />
-          {ekTestResult && (
-            <div
-              className={`rounded-xl px-3 py-2 text-xs ${
-                ekTestResult.ok
-                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-red-500/10 text-red-600 dark:text-red-400'
-              }`}
-            >
-              {ekTestResult.text}
-            </div>
-          )}
-          <div className="flex items-center justify-between pt-2">
-            <SecondaryPillButton
-              type="button"
-              onClick={async () => {
-                if (!ekEndpoint.trim()) return;
-                const res = await api.testExternalKnowledge({
-                  endpoint: ekEndpoint.trim(),
-                  api_key: ekKey.trim(),
-                  timeout: ekTimeout,
-                });
-                setEkTestResult(
-                  res.ok
-                    ? { ok: true, text: `HTTP ${res.status_code} (${res.elapsed_ms}ms)` }
-                    : { ok: false, text: res.error || `HTTP ${res.status_code}` }
-                );
-              }}
-            >
-              <CheckCircle2 className="size-3.5" />
-              <span>{isZh ? '测试查询' : 'Test Query'}</span>
-            </SecondaryPillButton>
-            <PrimaryPillButton
-              type="button"
-              onClick={() => {
-                if (!ekName.trim() || !ekEndpoint.trim()) {
-                  toast.error(isZh ? '请填写名称与接口地址' : 'Name and endpoint required');
-                  return;
-                }
-                const nextItem: ExternalKnowledgeSource = {
-                  id: editing?.id || crypto.randomUUID(),
-                  name: ekName.trim(),
-                  provider: ekProvider,
-                  description: ekDesc.trim(),
-                  endpoint: ekEndpoint.trim(),
-                  api_key: ekKey.trim(),
-                  timeout: ekTimeout,
-                  enabled: editing?.enabled ?? true,
-                };
-                const nextList = editing
-                  ? sources.map((x) => (x.id === editing.id ? nextItem : x))
-                  : [...sources, nextItem];
-                onChange('external_knowledge_sources', nextList, true);
-                setModalOpen(false);
-                toast.success(isZh ? '外部知识源已保存' : 'External knowledge source saved');
-              }}
-            >
-              {isZh ? '确定' : 'Confirm'}
-            </PrimaryPillButton>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

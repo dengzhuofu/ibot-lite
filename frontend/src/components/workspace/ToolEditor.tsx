@@ -4,6 +4,7 @@ import {
   GitCompare,
   Play,
   Sliders,
+  Upload,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +14,7 @@ import {
   type ResourceVersionItem,
   type ToolItem,
 } from '@/api/client';
+import { FileTypeBadge, stripFileExtension } from '@/components/ui/FileTypeBadge';
 import { PillSelect, PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -91,8 +93,11 @@ export function ToolEditor({
   const [testOpen, setTestOpen] = useState(false);
   const [testMethod, setTestMethod] = useState(initialTool?.specs?.[0]?.name || '');
   const [testArgsJson, setTestArgsJson] = useState('{}');
+  const [testFiles, setTestFiles] = useState<{ id: string; filename: string }[]>([]);
+  const [testUploading, setTestUploading] = useState(false);
   const [testRunning, setTestRunning] = useState(false);
   const [testOutput, setTestOutput] = useState('');
+  const testFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isEdit || !initialTool?.id) return;
@@ -119,13 +124,33 @@ export function ToolEditor({
     else onCancel();
   };
 
+  const handleUploadTestFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setTestUploading(true);
+    try {
+      for (const f of Array.from(files)) {
+        const uploaded = await api.uploadFile(f);
+        setTestFiles((prev) => [...prev, { id: uploaded.id, filename: uploaded.filename }]);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTestUploading(false);
+    }
+  };
+
   const handleRunTest = async () => {
     if (!initialTool?.id || !testMethod) return;
     setTestRunning(true);
     setTestOutput('');
     try {
       const args = JSON.parse(testArgsJson || '{}');
-      const res = await api.executeTool(initialTool.id, testMethod, args);
+      const res = await api.executeTool(
+        initialTool.id,
+        testMethod,
+        args,
+        testFiles.map((f) => f.id)
+      );
       setTestOutput(
         typeof res.output === 'string' ? res.output : JSON.stringify(res.output, null, 2)
       );
@@ -213,7 +238,7 @@ export function ToolEditor({
               <button
                 type="button"
                 onClick={() => setValvesModalOpen(true)}
-                className="inline-flex h-7 items-center gap-1 rounded-full border border-black/[0.08] px-2.5 text-[11.5px] text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-black/[0.045] px-2.5 text-[11.5px] text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]"
               >
                 <Sliders className="size-3" />
                 <span>Valves</span>
@@ -229,7 +254,7 @@ export function ToolEditor({
                 className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11.5px] transition ${
                   testOpen
                     ? 'bg-[#0e385f] text-white'
-                    : 'border border-black/[0.08] text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                    : 'bg-black/[0.045] text-gray-600 hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]'
                 }`}
               >
                 <Play className="size-3" />
@@ -245,7 +270,7 @@ export function ToolEditor({
                 setDiffBeforeLabel(isZh ? '已保存代码' : 'Saved code');
                 setDiffOpen(true);
               }}
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-black/[0.08] px-2.5 text-[11.5px] text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+              className="inline-flex h-7 items-center gap-1 rounded-full bg-black/[0.045] px-2.5 text-[11.5px] text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]"
             >
               <GitCompare className="size-3" />
               <span>{isZh ? '对比修订' : 'Diff'}</span>
@@ -345,6 +370,60 @@ export function ToolEditor({
                 className="w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] p-2.5 font-mono text-[11.5px] outline-none"
               />
             </label>
+            <div className="mb-2.5 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-gray-500">
+                  {isZh ? '测试附件 (__files__)' : 'Test Files (__files__)'}
+                </span>
+                <button
+                  type="button"
+                  disabled={testUploading}
+                  onClick={() => testFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-full bg-black/[0.04] px-2 py-0.5 text-[11px] text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.07] dark:text-gray-300"
+                >
+                  <Upload className="size-3" />
+                  <span>{testUploading ? (isZh ? '上传中...' : 'Uploading...') : isZh ? '上传文件' : 'Attach'}</span>
+                </button>
+                <input
+                  ref={testFileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadTestFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+              {testFiles.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {testFiles.map((tf) => (
+                    <span
+                      key={tf.id}
+                      title={tf.filename}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-black/[0.045] py-0.5 pr-1.5 pl-1 text-[11px] text-gray-700 dark:bg-white/[0.08] dark:text-gray-200"
+                    >
+                      <FileTypeBadge filename={tf.filename} />
+                      <span className="max-w-[140px] truncate font-medium">
+                        {stripFileExtension(tf.filename)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTestFiles((p) => p.filter((x) => x.id !== tf.id))}
+                        className="text-gray-400 hover:text-red-500"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {isDirty && (
+              <div className="mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                {isZh ? '当前代码有未保存改动，测试将运行已保存版本。' : 'Unsaved edits: test runs the last saved version.'}
+              </div>
+            )}
             <PrimaryPillButton
               type="button"
               disabled={testRunning || !testMethod}

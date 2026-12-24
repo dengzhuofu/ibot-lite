@@ -21,6 +21,7 @@ from app.models.collaboration import (
     NotificationRecord,
 )
 from app.services.chat_engine import complete_once
+from app.services.usage_metering import record_model_usage_log
 from app.services.mailer import create_notification, send_email
 
 notes_router = APIRouter()
@@ -401,13 +402,22 @@ async def run_automation_now(
     await db.flush()
 
     try:
-        output, _ = await complete_once(
+        output, auto_usage = await complete_once(
             db,
             auto.model_id or "default",
             [
                 {"role": "system", "content": f"Scheduled Enterprise Automation: {auto.name}"},
                 {"role": "user", "content": auto.prompt},
             ],
+            raise_on_error=True,
+        )
+        await record_model_usage_log(
+            user_id=auto.user_id,
+            model_id=auto.model_id or "default",
+            chat_id=auto.id,
+            message_id=run.id,
+            source="api",
+            usage=auto_usage,
         )
         run.status = "success"
         run.output = output

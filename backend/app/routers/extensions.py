@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import re
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import (
@@ -39,6 +41,7 @@ from app.models.extensions import (
     SkillRecord,
     ToolRecord,
 )
+from app.models.knowledge import FileRecord
 from app.services.mcp_client import discover_mcp_tools, invoke_mcp_tool
 from app.services.python_runner import (
     execute_python_tool,
@@ -398,6 +401,7 @@ class ToolPayload(BaseModel):
 class ToolExecutePayload(BaseModel):
     method: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    file_ids: list[str] = Field(default_factory=list)
 
 
 class ToolImportUrlPayload(BaseModel):
@@ -741,8 +745,40 @@ async def run_tool(
     user_group_ids = await get_user_group_ids(db, user.id)
     if not has_access(user, rec.user_id, rec.access_grants, user_group_ids, "read"):
         raise HTTPException(status_code=403, detail="Access denied.")
+    test_files: list[dict[str, Any]] = []
+    if body.file_ids:
+        f_rows = (
+            await db.execute(select(FileRecord).where(FileRecord.id.in_(body.file_ids)))
+        ).scalars().all()
+        for fr in f_rows:
+            if user.role != "admin" and fr.user_id != user.id:
+                continue
+            test_files.append(
+                {
+                    "id": fr.id,
+                    "file_id": fr.id,
+                    "name": fr.filename,
+                    "filename": fr.filename,
+                    "content_type": fr.content_type,
+                    "size": fr.size_bytes,
+                    "size_bytes": fr.size_bytes,
+                    "url": f"/api/v1/files/{fr.id}/download",
+                }
+            )
     try:
-        output = await execute_python_tool(rec.code, body.method, body.arguments, valves=rec.valves or {})
+        output = await execute_python_tool(
+            rec.code,
+            body.method,
+            body.arguments,
+            valves=rec.valves or {},
+            user={
+                "id": user.id,
+                "email": user.email,
+                "name": user.name,
+                "role": user.role,
+            },
+            files=test_files,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"output": output}
@@ -910,7 +946,7 @@ class SkillPayload(BaseModel):
     meta: dict = Field(default_factory=dict)
     is_active: bool = True
     access_grants: list[dict] = Field(default_factory=list)
-    commit_message: str = ""
+    commit_message: str | None = ""
 
 
 class SkillPatchPayload(BaseModel):
@@ -921,11 +957,50 @@ class SkillPatchPayload(BaseModel):
     attachments: list[dict[str, Any]] | None = None
     meta: dict | None = None
     is_active: bool | None = None
-    commit_message: str = ""
+    commit_message: str | None = ""
 
 
 class SkillImportUrlPayload(BaseModel):
     url: str = Field(min_length=4)
+
+
+def _strip_nul(text: str | None) -> str:
+    """Remove NUL bytes which PostgreSQL TEXT/JSONB columns reject."""
+    if not text:
+        return ""
+    return text.replace("\x00", "")
+
+
+def _sanitize_json_value(value: Any) -> Any:
+    """Recursively strip NUL bytes from strings in JSON-serializable structures."""
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_sanitize_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(k).replace("\x00", ""): _sanitize_json_value(v) for k, v in value.items()}
+    return value
+
+
+def _is_ignored_bundle_path(rel_path: str) -> bool:
+    parts = [p for p in rel_path.split("/") if p]
+    if not parts or ".." in parts:
+        return True
+    if parts[0] == "__MACOSX" or parts[-1] == ".DS_Store":
+        return True
+    return False
+
+
+def _decode_bundle_file(raw_bytes: bytes) -> tuple[str, str, int]:
+    """Return (content, encoding, byte_size); binary files are stored losslessly as base64."""
+    size = len(raw_bytes)
+    if b"\x00" in raw_bytes:
+        return base64.b64encode(raw_bytes).decode("ascii"), "base64", size
+    try:
+        text = raw_bytes.decode("utf-8")
+        return text, "utf-8", size
+    except UnicodeDecodeError:
+        return base64.b64encode(raw_bytes).decode("ascii"), "base64", size
 
 
 def _sanitize_skill_files(attachments: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -934,18 +1009,35 @@ def _sanitize_skill_files(attachments: list[dict[str, Any]] | None) -> list[dict
     for item in attachments or []:
         if not isinstance(item, dict):
             continue
-        path = str(item.get("path") or "").strip().lstrip("/")
-        if not path or path == "SKILL.md" or ".." in path.split("/") or path in seen:
+        path = _strip_nul(str(item.get("path") or "")).strip().lstrip("/")
+        if not path or path == "SKILL.md" or _is_ignored_bundle_path(path) or path in seen:
             continue
-        content = str(item.get("content") or "")
+        encoding = str(item.get("encoding") or "utf-8").strip().lower()
+        raw_content = str(item.get("content") or "")
         seen.add(path)
-        cleaned.append(
-            {
-                "path": path,
-                "content": content,
-                "size": len(content.encode("utf-8")),
-            }
-        )
+        if encoding == "base64":
+            b64_content = _strip_nul(raw_content).strip()
+            try:
+                decoded_size = len(base64.b64decode(b64_content, validate=False))
+            except Exception:
+                decoded_size = int(item.get("size") or len(b64_content))
+            cleaned.append(
+                {
+                    "path": path,
+                    "content": b64_content,
+                    "encoding": "base64",
+                    "size": decoded_size,
+                }
+            )
+        else:
+            content = _strip_nul(raw_content)
+            cleaned.append(
+                {
+                    "path": path,
+                    "content": content,
+                    "size": len(content.encode("utf-8")),
+                }
+            )
     return cleaned
 
 
@@ -1010,40 +1102,61 @@ async def create_skill(
 ):
     await require_workspace_permission(db, user, "skills")
     grants = await validate_sharing_permissions(db, user, body.access_grants, "skills")
-    cmd = body.command.strip().lstrip("/")
+    name = _strip_nul(body.name).strip()[:128]
+    cmd = _strip_nul(body.command).strip().lstrip("/")[:64]
+    if not name or not cmd:
+        raise HTTPException(status_code=400, detail="Skill name and command ID are required.")
+    existing = (
+        await db.execute(select(SkillRecord.id).where(SkillRecord.command == cmd))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Skill ID '/{cmd}' already exists. Please choose a different ID.",
+        )
     now = epoch_now()
     attachments = _sanitize_skill_files(body.attachments)
+    clean_meta = _sanitize_json_value(body.meta or {})
+    if not isinstance(clean_meta, dict):
+        clean_meta = {}
     rec = SkillRecord(
         user_id=user.id,
-        name=body.name.strip(),
+        name=name,
         command=cmd,
-        description=body.description,
-        content=body.content,
+        description=_strip_nul(body.description),
+        content=_strip_nul(body.content),
         attachments=attachments,
-        meta=body.meta,
+        meta=clean_meta,
         is_active=body.is_active,
         access_grants=grants,
         created_at=now,
         updated_at=now,
     )
     db.add(rec)
-    await db.flush()
-    await _record_resource_version(
-        db,
-        "skill",
-        rec.id,
-        {
-            "name": rec.name,
-            "command": rec.command,
-            "description": rec.description,
-            "content": rec.content,
-            "attachments": rec.attachments,
-            "meta": rec.meta or {},
-        },
-        user.id,
-        body.commit_message or "Initial version",
-    )
-    await db.commit()
+    try:
+        await db.flush()
+        await _record_resource_version(
+            db,
+            "skill",
+            rec.id,
+            {
+                "name": rec.name,
+                "command": rec.command,
+                "description": rec.description,
+                "content": rec.content,
+                "attachments": rec.attachments,
+                "meta": rec.meta or {},
+            },
+            user.id,
+            _strip_nul(body.commit_message) or "Initial version",
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Skill ID '/{cmd}' already exists. Please choose a different ID.",
+        ) from exc
     user_group_ids = await get_user_group_ids(db, user.id)
     return _serialize_skill(rec, user, user_group_ids, {user.id: user.name})
 
@@ -1058,7 +1171,7 @@ async def import_skill_bundle(
     await require_workspace_permission(db, user, "skills")
     raw = await file.read()
     filename = (file.filename or "skill").lower()
-    name = (file.filename or "Imported Skill").rsplit(".", 1)[0]
+    name = _strip_nul((file.filename or "Imported Skill").rsplit(".", 1)[0]).strip() or "Imported Skill"
     description = ""
     content = ""
     attachments: list[dict[str, Any]] = []
@@ -1069,42 +1182,58 @@ async def import_skill_bundle(
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
-                    rel = info.filename.lstrip("/")
-                    if ".." in rel.split("/"):
+                    rel = _strip_nul(info.filename).lstrip("/")
+                    if _is_ignored_bundle_path(rel):
                         continue
                     try:
-                        text_val = zf.read(info).decode("utf-8", errors="replace")
+                        file_bytes = zf.read(info)
                     except Exception:
                         continue
                     base = rel.rsplit("/", 1)[-1]
                     if base.upper() == "SKILL.MD" and not content:
-                        content = text_val
+                        content = _strip_nul(file_bytes.decode("utf-8", errors="replace"))
                     elif base == "manifest.json":
                         try:
-                            m = json.loads(text_val)
-                            name = m.get("name") or name
-                            description = m.get("description") or description
+                            m = json.loads(_strip_nul(file_bytes.decode("utf-8", errors="replace")))
+                            if isinstance(m, dict):
+                                if m.get("name"):
+                                    name = _strip_nul(str(m["name"])).strip() or name
+                                if m.get("description"):
+                                    description = _strip_nul(str(m["description"]))
                         except Exception:
                             pass
                     else:
-                        attachments.append({"path": rel, "content": text_val, "size": len(text_val.encode("utf-8"))})
+                        decoded_content, enc, byte_size = _decode_bundle_file(file_bytes)
+                        entry: dict[str, Any] = {
+                            "path": rel,
+                            "content": decoded_content,
+                            "size": byte_size,
+                        }
+                        if enc == "base64":
+                            entry["encoding"] = "base64"
+                        attachments.append(entry)
         except zipfile.BadZipFile as exc:
             raise HTTPException(status_code=400, detail="Invalid .zip/.skill archive.") from exc
     elif filename.endswith(".json"):
-        data = json.loads(raw.decode("utf-8"))
+        try:
+            data = json.loads(_strip_nul(raw.decode("utf-8", errors="replace")))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON skill file: {exc}") from exc
         item = data[0] if isinstance(data, list) and data else data
-        name = item.get("name") or name
-        description = item.get("description") or ""
-        content = item.get("content") or ""
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=400, detail="JSON skill file must contain an object.")
+        name = _strip_nul(str(item.get("name") or name)).strip() or name
+        description = _strip_nul(str(item.get("description") or ""))
+        content = _strip_nul(str(item.get("content") or ""))
         attachments = _sanitize_skill_files(item.get("attachments") or [])
     else:
-        content = raw.decode("utf-8", errors="replace")
+        content = _strip_nul(raw.decode("utf-8", errors="replace"))
 
     fm = _parse_frontmatter(content)
     if fm.get("name"):
-        name = fm["name"]
+        name = _strip_nul(fm["name"]).strip() or name
     if fm.get("description") and not description:
-        description = fm["description"]
+        description = _strip_nul(fm["description"])
 
     base_cmd = re.sub(r"[^a-zA-Z0-9_-]+", "-", name.lower()).strip("-") or "skill"
     cmd = f"{base_cmd[:48]}-{uuid.uuid4().hex[:5]}"
@@ -1137,7 +1266,7 @@ async def import_skill_bundle(
             "meta": rec.meta or {},
         },
         user.id,
-        f"Imported from {file.filename}",
+        f"Imported from {_strip_nul(file.filename) or 'bundle'}",
     )
     await db.commit()
     user_group_ids = await get_user_group_ids(db, user.id)
@@ -1159,13 +1288,15 @@ async def import_skill_from_url(
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
             resp = await client.get(raw_url)
             resp.raise_for_status()
-            text_val = resp.text
+            text_val = _strip_nul(resp.text)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to fetch skill from URL: {exc}") from exc
 
     fm = _parse_frontmatter(text_val)
-    name = fm.get("name") or (parsed.path.rsplit("/", 1)[-1].replace(".md", "") or "Imported Skill")
-    description = fm.get("description") or f"Imported from {parsed.hostname}"
+    name = _strip_nul(
+        fm.get("name") or (parsed.path.rsplit("/", 1)[-1].replace(".md", "") or "Imported Skill")
+    ).strip() or "Imported Skill"
+    description = _strip_nul(fm.get("description") or f"Imported from {parsed.hostname}")
     base_cmd = re.sub(r"[^a-zA-Z0-9_-]+", "-", name.lower()).strip("-") or "skill"
     cmd = f"{base_cmd[:48]}-{uuid.uuid4().hex[:5]}"
     now = epoch_now()
@@ -1257,6 +1388,12 @@ async def export_skill_bundle(
         )
         for att in rec.attachments or []:
             if isinstance(att, dict) and att.get("path"):
+                if str(att.get("encoding") or "").lower() == "base64":
+                    try:
+                        zf.writestr(str(att["path"]), base64.b64decode(str(att.get("content") or "")))
+                        continue
+                    except Exception:
+                        pass
                 zf.writestr(str(att["path"]), str(att.get("content") or ""))
     buf.seek(0)
     return StreamingResponse(
@@ -1415,24 +1552,47 @@ async def update_skill(
         raise HTTPException(status_code=403, detail="Not authorized to update this skill.")
     content_changed = False
     if body.name is not None:
-        rec.name = body.name.strip()
+        clean_name = _strip_nul(body.name).strip()[:128]
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Skill name cannot be empty.")
+        rec.name = clean_name
     if body.command is not None:
-        rec.command = body.command.strip().lstrip("/")
+        clean_cmd = _strip_nul(body.command).strip().lstrip("/")[:64]
+        if not clean_cmd:
+            raise HTTPException(status_code=400, detail="Skill command ID cannot be empty.")
+        if clean_cmd != rec.command:
+            dup = (
+                await db.execute(
+                    select(SkillRecord.id).where(
+                        SkillRecord.command == clean_cmd,
+                        SkillRecord.id != skill_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if dup is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Skill ID '/{clean_cmd}' already exists. Please choose a different ID.",
+                )
+        rec.command = clean_cmd
     if body.description is not None:
-        rec.description = body.description
+        rec.description = _strip_nul(body.description)
     if body.content is not None:
-        if body.content != rec.content:
+        clean_content = _strip_nul(body.content)
+        if clean_content != rec.content:
             content_changed = True
-        rec.content = body.content
+        rec.content = clean_content
     if body.attachments is not None:
         content_changed = True
         rec.attachments = _sanitize_skill_files(body.attachments)
     if body.meta is not None:
-        rec.meta = body.meta
+        clean_meta = _sanitize_json_value(body.meta)
+        rec.meta = clean_meta if isinstance(clean_meta, dict) else {}
     if body.is_active is not None:
         rec.is_active = body.is_active
     rec.updated_at = epoch_now()
-    if content_changed or body.commit_message.strip():
+    commit_msg = _strip_nul(body.commit_message).strip()
+    if content_changed or commit_msg:
         await _record_resource_version(
             db,
             "skill",
@@ -1446,9 +1606,16 @@ async def update_skill(
                 "meta": rec.meta or {},
             },
             user.id,
-            body.commit_message,
+            commit_msg,
         )
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Skill ID '/{rec.command}' already exists. Please choose a different ID.",
+        ) from exc
     owner_names = await get_owner_names(db, {rec.user_id or ""})
     return _serialize_skill(rec, user, user_group_ids, owner_names)
 

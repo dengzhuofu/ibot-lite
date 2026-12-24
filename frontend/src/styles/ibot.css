@@ -513,7 +513,7 @@ html.sidebar-navy .sidebar-new-chat-icon {
 .ibot-newchat-logo {
   display: block;
   margin: 0 auto;
-  max-width: 5rem;
+  max-width: 6.25rem;
   height: auto;
   filter: drop-shadow(0 2px 6px rgba(14, 56, 95, 0.1));
   user-select: none;
@@ -522,15 +522,12 @@ html.sidebar-navy .sidebar-new-chat-icon {
 
 @media (min-width: 768px) {
   .ibot-newchat-logo {
-    max-width: 5.75rem;
+    max-width: 7.25rem;
   }
 }
 
 html.dark .ibot-newchat-logo {
-  background: rgba(255, 255, 255, 0.94);
-  border-radius: 1rem;
-  padding: 0.4rem 0.6rem;
-  box-sizing: content-box;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
 }
 
 .ibot-newchat-title {
@@ -869,6 +866,16 @@ html.sidebar-navy [data-chat-topbar] :is(#temporary-chat-button, #save-temporary
 
 /* ========================================================================
    Retro Terminal OS Theme (html.retro-terminal)
+   Authentic IBM AS/400 (5250) CRT terminal aesthetic:
+   - Pure black canvas (#000000) with three signature terminal colors:
+     1) Periwinkle header blue (#6e84dc) for table headers, topbars,
+        Admin/Workspace nav bars, section/markdown headings & hotkey hints.
+     2) Bright, clear 5250 phosphor green (#52ff75) as primary body, data
+        rows, inputs, dividers, and inverse-video active states.
+     3) Sparing pure white (#ffffff) for bold emphasis, inline code,
+        user prompts, active nav/tab highlights & blinking block cursor.
+   - Pure-black + 3 bright green pixel dots global loading screen.
+   - Hides iBot robot mascot images in Retro Terminal mode.
    ======================================================================== */
 @keyframes retro-cursor-blink {
   0%,
@@ -881,16 +888,147 @@ html.sidebar-navy [data-chat-topbar] :is(#temporary-chat-button, #save-temporary
   }
 }
 
+@keyframes ibot-retro-dot {
+  0%,
+  100% {
+    background-color: #217a34;
+    box-shadow: 0 0 4px rgba(82, 255, 117, 0.32);
+  }
+  18% {
+    background-color: #a6ffb8;
+    box-shadow:
+      0 0 14px rgba(82, 255, 117, 0.95),
+      0 0 4px #a6ffb8;
+  }
+  42% {
+    background-color: #52ff75;
+    box-shadow: 0 0 9px rgba(82, 255, 117, 0.78);
+  }
+  66% {
+    background-color: #32b84e;
+    box-shadow: 0 0 5px rgba(82, 255, 117, 0.42);
+  }
+}
+
+#ibot-retro-splash .retro-dot {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
+  background-color: #217a34;
+  box-shadow: 0 0 4px rgba(82, 255, 117, 0.35);
+  animation: ibot-retro-dot 1.08s ease-out infinite;
+}
+
+#ibot-retro-splash .retro-dot:nth-child(2) {
+  animation-delay: 0.22s;
+}
+
+#ibot-retro-splash .retro-dot:nth-child(3) {
+  animation-delay: 0.44s;
+}
+
 html.retro-terminal {
-  --retro-bg: #020603;
-  --retro-surface: #051007;
-  --retro-fg: #33ff66;
-  --retro-fg-bright: #8cffaa;
-  --retro-border: rgba(51, 255, 102, 0.45);
-  --font-sans: 'RetroPixel', 'Courier New', 'SimSun', monospace;
+  /* Pure AS/400 ProteX #000000 canvas (zero grey/blue card boxes) */
+  --retro-bg: #000000;
+  --retro-surface: #000000;
+  --retro-surface-2: #000000;
+  --retro-surface-hover: rgba(66, 230, 99, 0.1);
+
+  /* 1) AS/400 5250 Header / Column / F-Key Blue (#768ce6) */
+  --retro-blue: #768ce6;
+  --retro-blue-bright: #a4b6ff;
+  --retro-blue-muted: #6e84dc;
+  --retro-blue-rule: rgba(118, 140, 230, 0.36);
+  --retro-blue-border: rgba(118, 140, 230, 0.62);
+  --retro-blue-bg: rgba(118, 140, 230, 0.14);
+
+  /* 2) Crisp 5250 Phosphor Green (matches ProteX ERP screen) */
+  --retro-fg: #42e663;
+  --retro-fg-bright: #8cff9f;
+  --retro-fg-muted: #34c953;
+  --retro-fg-dim: #269c3f;
+  --retro-rule-faint: rgba(66, 230, 99, 0.15);
+  --retro-rule: rgba(66, 230, 99, 0.28);
+  --retro-rule-strong: rgba(66, 230, 99, 0.58);
+
+  /* 3) High-Intensity Crisp White (sparing highlights like bold / active) */
+  --retro-white: #ffffff;
+  --retro-white-muted: #e5edf5;
+
+  --font-sans: var(
+    --app-font-stack,
+    var(--app-font-family, 'RetroPixel'),
+    'RetroPixel',
+    'Courier New',
+    'SimSun',
+    monospace
+  );
+
+  /* Remap Tailwind gray / neutral / slate / zinc ramps into pure black + crisp green */
+  --color-white: #42e663;
+  --color-black: #000000;
+  --color-gray-50: #a6ffb6;
+  --color-gray-100: #7aff94;
+  --color-gray-200: #42e663;
+  --color-gray-300: #3bd95b;
+  --color-gray-400: #32c44f;
+  --color-gray-500: #29ad44;
+  --color-gray-600: #22943a;
+  --color-gray-700: #1b782f;
+  --color-gray-800: #0a0f0c;
+  --color-gray-850: #000000;
+  --color-gray-900: #000000;
+  --color-gray-950: #000000;
+
+  --color-neutral-50: #a6ffb6;
+  --color-neutral-100: #7aff94;
+  --color-neutral-200: #42e663;
+  --color-neutral-300: #3bd95b;
+  --color-neutral-400: #32c44f;
+  --color-neutral-500: #29ad44;
+  --color-neutral-600: #22943a;
+  --color-neutral-700: #1b782f;
+  --color-neutral-800: #0a0f0c;
+  --color-neutral-900: #000000;
+  --color-neutral-950: #000000;
+
+  --color-slate-50: #a6ffb6;
+  --color-slate-100: #7aff94;
+  --color-slate-200: #42e663;
+  --color-slate-300: #3bd95b;
+  --color-slate-400: #32c44f;
+  --color-slate-500: #29ad44;
+  --color-slate-600: #22943a;
+  --color-slate-700: #1b782f;
+  --color-slate-800: #0a0f0c;
+  --color-slate-900: #000000;
+  --color-slate-950: #000000;
+
+  --color-zinc-50: #a6ffb6;
+  --color-zinc-100: #7aff94;
+  --color-zinc-200: #42e663;
+  --color-zinc-300: #3bd95b;
+  --color-zinc-400: #32c44f;
+  --color-zinc-500: #29ad44;
+  --color-zinc-600: #22943a;
+  --color-zinc-700: #1b782f;
+  --color-zinc-800: #0a0f0c;
+  --color-zinc-900: #000000;
+  --color-zinc-950: #000000;
+
+  --color-blue-300: #b3c2ff;
+  --color-blue-400: #93a7f8;
+  --color-blue-500: #768ce6;
+  --color-blue-600: #768ce6;
+  --color-blue-700: #5a70c9;
+
   color-scheme: dark;
   background-color: var(--retro-bg);
   color: var(--retro-fg);
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeSpeed;
 }
 
 html.retro-terminal * {
@@ -899,13 +1037,219 @@ html.retro-terminal * {
 
 html.retro-terminal body {
   background-color: var(--retro-bg);
+  background-image: none;
   color: var(--retro-fg);
 }
 
+html.retro-terminal ::selection {
+  background-color: var(--retro-fg);
+  color: #000000;
+}
+
+/* Hard-coded dark panel backgrounds -> pure #000000 canvas */
+html.retro-terminal :is(
+  [class*='bg-[#141416]'],
+  [class*='bg-[#1c1c1f]'],
+  [class*='bg-[#18181b]'],
+  [class*='bg-[#232327]'],
+  [class*='bg-zinc-900'],
+  [class*='bg-neutral-900']
+) {
+  background-color: #000000 !important;
+}
+
+/* Refined ProteX border hierarchy:
+   - Silence 4-sided decorative card borders, rings, shadows & translucent washes
+   - Preserve single-edge structural separators (border-t/b/l/r) and row dividers
+     (divide-y/x) as quiet, solid 1px terminal hairlines */
+:where(html.retro-terminal)
+  :where(
+    [class~='border'],
+    [class*='border-white/'],
+    [class*='border-black/'],
+    [class*='border-gray-'],
+    [class*='border-neutral-'],
+    [class*='border-slate-'],
+    [class*='border-zinc-']
+  ) {
+  border-color: transparent !important;
+}
+
+:where(html.retro-terminal)
+  :where(
+    [class~='border-b'],
+    [class~='border-t'],
+    [class~='border-r'],
+    [class~='border-l'],
+    [class*='border-b-'],
+    [class*='border-t-'],
+    [class*='border-r-'],
+    [class*='border-l-']
+  ) {
+  border-color: var(--retro-rule) !important;
+}
+
+:where(html.retro-terminal) :where([class*='divide-y'], [class*='divide-x']) > :not(:first-child) {
+  border-color: var(--retro-rule-faint) !important;
+  border-style: solid !important;
+}
+
+:where(html.retro-terminal) :where([class*='ring-'], [class*='shadow-']) {
+  --tw-ring-color: transparent !important;
+  box-shadow: none !important;
+}
+
+:where(html.retro-terminal) :where([class*='bg-white/'], [class*='bg-black/']) {
+  background-color: transparent !important;
+}
+
+:where(html.retro-terminal)
+  :where(
+    [class*='hover:bg-white/'],
+    [class*='hover:bg-black/'],
+    [class*='hover:bg-gray-800'],
+    [class*='hover:bg-gray-850']
+  ):hover {
+  background-color: var(--retro-surface-hover) !important;
+  color: var(--retro-fg-bright) !important;
+}
+
+/* Secondary action buttons carrying an explicit `border` class (never menu items/options/tabs) */
+:where(html.retro-terminal)
+  :where(button[class~='border']:not([role='menuitem']):not([role='option']):not([role='tab'])) {
+  border: 1px solid var(--retro-rule) !important;
+}
+
+:where(html.retro-terminal)
+  :where(button[class~='border']:not([role='menuitem']):not([role='option']):not([role='tab'])):hover {
+  border-color: var(--retro-rule-strong) !important;
+}
+
+html.retro-terminal hr {
+  border-color: var(--retro-rule) !important;
+  border-style: solid !important;
+}
+
+/* Floating dialogs: single crisp 1px green frame on pure black */
+html.retro-terminal [role='dialog'] {
+  background-color: #000000 !important;
+  border: 1px solid var(--retro-rule-strong) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal [role='dialog'] :is(h1, h2, h3) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal [role='dialog'] h2 {
+  border-bottom: 1px solid var(--retro-blue-rule) !important;
+  padding-bottom: 0.35rem;
+}
+
+html.retro-terminal [role='dialog'] button[role='tab']:hover {
+  background-color: var(--retro-blue-bg) !important;
+  color: var(--retro-blue-bright) !important;
+}
+
+html.retro-terminal [role='dialog'] button[role='tab'][aria-selected='true'] {
+  background-color: var(--retro-fg) !important;
+  color: #000000 !important;
+}
+
+html.retro-terminal [role='dialog'] button[role='tab'][aria-selected='true'] * {
+  color: #000000 !important;
+}
+
+/* Dropdowns & menus: single quiet 1px blue frame on pure black */
+html.retro-terminal :is([role='listbox'], [role='menu']) {
+  background-color: #000000 !important;
+  border: 1px solid var(--retro-blue-border) !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal [role='listbox'] [role='option'][aria-selected='true'] {
+  background-color: var(--retro-fg) !important;
+  color: #000000 !important;
+}
+
+html.retro-terminal [role='listbox'] [role='option'][aria-selected='true'] * {
+  color: #000000 !important;
+}
+
+/* User profile popup menu (.ibot-user-menu): authentic borderless 5250 rows, sharp 0px edges */
+html.retro-terminal.dark .ibot-user-menu,
+html.retro-terminal.dark .ibot-user-menu * {
+  border-radius: 0 !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu {
+  background-color: #000000 !important;
+  border: 1px solid var(--retro-blue-border) !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu > button[role='menuitem']:first-child {
+  border: 0 !important;
+  border-bottom: 1px solid var(--retro-rule-faint) !important;
+  background-color: transparent !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu > button[role='menuitem']:first-child:hover {
+  background-color: var(--retro-surface-hover) !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu .user-menu-section-label {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu .user-menu-pill-row,
+html.retro-terminal.dark .ibot-user-menu [role='menuitem'] {
+  border: 0 !important;
+  color: var(--retro-fg) !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu .user-menu-pill-row svg {
+  color: var(--retro-fg-muted) !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu .user-menu-pill-row:hover,
+html.retro-terminal.dark .ibot-user-menu .group:hover {
+  background-color: var(--retro-surface-hover) !important;
+  color: var(--retro-fg-bright) !important;
+}
+
+html.retro-terminal.dark .ibot-user-menu button[class*='hover:text-red-']:hover,
+html.retro-terminal.dark .ibot-user-menu button[class*='hover:text-red-']:hover svg {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+  color: #ff6b6b !important;
+}
+
+/* Sidebar: pure black + single thin vertical green divider rule */
 html.retro-terminal #sidebar {
-  background-color: #020603 !important;
-  border-right: 2px solid var(--retro-border) !important;
+  background-color: #000000 !important;
+  border-right: 1px solid rgba(66, 230, 99, 0.36) !important;
   color: var(--retro-fg);
+}
+
+html.retro-terminal #sidebar :is(h2, h2 button, h3) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal #sidebar h2 button:hover {
+  color: var(--retro-blue-bright) !important;
+}
+
+html.retro-terminal #sidebar .selected,
+html.retro-terminal #sidebar [aria-current='page'] {
+  background-color: var(--retro-fg) !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal #sidebar .selected *,
+html.retro-terminal #sidebar [aria-current='page'] * {
+  color: #000000 !important;
 }
 
 html.retro-terminal #sidebar-webui-name::after {
@@ -913,17 +1257,342 @@ html.retro-terminal #sidebar-webui-name::after {
   display: inline-block;
   margin-left: 0.25rem;
   font-size: 0.85em;
-  color: var(--retro-fg-bright);
+  color: var(--retro-white);
   animation: retro-cursor-blink 1s steps(1) infinite;
 }
 
 html.retro-terminal .ibot-wordmark-bot {
-  color: var(--retro-fg-bright);
+  color: var(--retro-blue);
 }
 
 html.retro-terminal .ibot-wordmark-i {
-  --ibot-wordmark-i-dot: #8cffaa;
-  --ibot-wordmark-i-stem: #33ff66;
+  --ibot-wordmark-i-dot: var(--retro-white);
+  --ibot-wordmark-i-stem: var(--retro-blue);
+}
+
+/* Chat topbar + Admin & Workspace top nav bars */
+html.retro-terminal [data-chat-topbar] {
+  background-color: #000000 !important;
+  border-bottom: 1px solid var(--retro-blue-rule) !important;
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal [data-chat-topbar] :is(h1, h2, h3, a, button, span) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal [data-chat-topbar] :is(button, a) {
+  border: 0 !important;
+}
+
+html.retro-terminal [data-chat-topbar] :is(button, a):hover,
+html.retro-terminal [data-chat-topbar] :is(button, a):hover * {
+  background-color: var(--retro-blue-bg) !important;
+  color: var(--retro-white) !important;
+}
+
+html.retro-terminal [data-retro-nav] {
+  background-color: #000000 !important;
+  border-bottom: 1px solid var(--retro-blue-rule) !important;
+}
+
+html.retro-terminal [data-retro-nav] :is(a, button) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal [data-retro-nav] :is(a, button):hover {
+  color: var(--retro-blue-bright) !important;
+}
+
+html.retro-terminal [data-retro-nav] :is(a, button):is([aria-current='page'], .font-semibold) {
+  color: var(--retro-white) !important;
+  box-shadow: inset 0 -1px 0 var(--retro-blue) !important;
+  padding-bottom: 0.1875rem;
+}
+
+/* Interactive select triggers: authentic 5250 green bottom underline */
+html.retro-terminal button[aria-haspopup='listbox'] {
+  border: 0 !important;
+  border-bottom: 1px solid var(--retro-rule-strong) !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal button[aria-haspopup='listbox']:hover {
+  border-bottom-color: var(--retro-fg) !important;
+  background-color: var(--retro-surface-hover) !important;
+}
+
+html.retro-terminal [data-chat-topbar] button[aria-haspopup='listbox'],
+html.retro-terminal #sidebar button[aria-haspopup='listbox'] {
+  border-bottom: 0 !important;
+}
+
+/* Primary action buttons -> crisp 5250 inverse-video bright green */
+html.retro-terminal :is(
+  button[class*='bg-[#0e385f]'],
+  button[class*='dark:bg-[#2a689e]'],
+  button[type='submit'][class*='bg-'],
+  #send-message-button:not(:disabled)
+) {
+  background-color: var(--retro-fg) !important;
+  color: #000000 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal :is(
+  button[class*='bg-[#0e385f]'],
+  button[class*='dark:bg-[#2a689e]'],
+  button[type='submit'][class*='bg-'],
+  #send-message-button:not(:disabled)
+) * {
+  color: #000000 !important;
+}
+
+html.retro-terminal :is(
+  button[class*='bg-[#0e385f]'],
+  button[class*='dark:bg-[#2a689e]'],
+  button[type='submit'][class*='bg-'],
+  #send-message-button:not(:disabled)
+):hover {
+  background-color: var(--retro-fg-bright) !important;
+  color: #000000 !important;
+}
+
+/* Minimal terminal switches */
+html.retro-terminal button[role='switch'][aria-checked='true'] {
+  background-color: var(--retro-fg) !important;
+  border: 1px solid var(--retro-fg) !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal button[role='switch'][aria-checked='true'] span {
+  background-color: #000000 !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal button[role='switch'][aria-checked='false'] {
+  background-color: #000000 !important;
+  border: 1px solid var(--retro-rule-strong) !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal button[role='switch'][aria-checked='false'] span {
+  background-color: var(--retro-fg-muted) !important;
+  box-shadow: none !important;
+}
+
+/* Role tabs & segmented tablists */
+html.retro-terminal [role='tablist'] {
+  border: 1px solid var(--retro-blue-rule) !important;
+  background-color: #000000 !important;
+}
+
+html.retro-terminal [role='dialog'] [role='tablist'][aria-orientation='vertical'] {
+  border: 0 !important;
+}
+
+html.retro-terminal [role='tablist'] [role='tab'] {
+  color: var(--retro-blue) !important;
+  border: 0 !important;
+}
+
+html.retro-terminal [role='tablist'] [role='tab']:hover {
+  background-color: var(--retro-blue-bg) !important;
+  color: var(--retro-blue-bright) !important;
+}
+
+html.retro-terminal [role='tablist'] [role='tab'][aria-selected='true'] {
+  background-color: var(--retro-fg) !important;
+  color: #000000 !important;
+}
+
+html.retro-terminal [role='tablist'] [role='tab'][aria-selected='true'] * {
+  color: #000000 !important;
+}
+
+/* Brand-blue pills/badges -> subtle blue tint + quiet hairline */
+html.retro-terminal [class*='dark:text-[#84bdf0]'] {
+  color: var(--retro-blue) !important;
+  background-color: rgba(118, 140, 230, 0.1) !important;
+  border: 1px solid var(--retro-blue-rule) !important;
+}
+
+/* Inputs & composer */
+html.retro-terminal :is(input, textarea, select) {
+  color: var(--retro-fg) !important;
+  caret-color: var(--retro-white);
+  background-color: transparent !important;
+}
+
+html.retro-terminal :is(input, textarea)::placeholder {
+  color: var(--retro-fg-dim) !important;
+}
+
+html.retro-terminal :is(input:not([type='checkbox']):not([type='radio']), select) {
+  border: 0 !important;
+  border-bottom: 1px solid var(--retro-rule-strong) !important;
+}
+
+html.retro-terminal :is(input:not([type='checkbox']):not([type='radio']), select):focus {
+  border-bottom-color: var(--retro-white) !important;
+}
+
+html.retro-terminal textarea {
+  border: 1px solid var(--retro-rule) !important;
+}
+
+html.retro-terminal textarea:focus {
+  border-color: var(--retro-rule-strong) !important;
+}
+
+html.retro-terminal #chat-input-container,
+html.retro-terminal #message-input-container {
+  background-color: #000000 !important;
+  border: 1px solid var(--retro-rule-strong) !important;
+  box-shadow: none !important;
+}
+
+html.retro-terminal :is(#chat-input-container, #message-input-container):focus-within {
+  border-color: var(--retro-fg) !important;
+}
+
+html.retro-terminal :is(#chat-input-container, #message-input-container) :is(input, textarea),
+html.retro-terminal :is(#chat-input-container, #message-input-container) button {
+  border: 0 !important;
+}
+
+html.retro-terminal :is(input, textarea, select, button):focus-visible {
+  outline: 1px solid var(--retro-white) !important;
+  outline-offset: 2px !important;
+}
+
+html.retro-terminal kbd {
+  color: var(--retro-blue) !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  padding-inline: 0.25rem;
+}
+
+html.retro-terminal time {
+  color: var(--retro-white-muted) !important;
+}
+
+/* ALL Tables: exact ProteX AS/400 borderless table with blue header underline + quiet bottom closing line */
+html.retro-terminal table {
+  background-color: #000000 !important;
+  border: 0 !important;
+  border-collapse: collapse !important;
+  color: var(--retro-fg) !important;
+}
+
+html.retro-terminal :is(thead, thead tr, thead th, thead td, th, [data-retro-table-header]) {
+  background-color: #000000 !important;
+  color: var(--retro-blue) !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--retro-blue) !important;
+  --color-gray-800: #768ce6;
+  --color-gray-200: #768ce6;
+}
+
+html.retro-terminal :is(thead, th, [data-retro-table-header]) :is(span, div, p, strong, b, button, a, svg) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal :is(thead, th, [data-retro-table-header]) button:hover,
+html.retro-terminal :is(thead, th, [data-retro-table-header]) button:hover * {
+  color: var(--retro-blue-bright) !important;
+}
+
+html.retro-terminal tbody tr {
+  border: 0 !important;
+}
+
+html.retro-terminal tbody td {
+  background-color: transparent !important;
+  color: var(--retro-fg) !important;
+  border: 0 !important;
+}
+
+html.retro-terminal tbody tr:last-child td {
+  border-bottom: 1px solid var(--retro-rule) !important;
+}
+
+html.retro-terminal tbody tr:hover {
+  background-color: rgba(66, 230, 99, 0.09) !important;
+}
+
+html.retro-terminal tbody td :is(strong, b) {
+  color: var(--retro-white) !important;
+}
+
+/* Section headers */
+html.retro-terminal :is(section > h3, section > div > h3, #response-message-model-name) {
+  color: var(--retro-blue) !important;
+}
+
+/* Markdown prose */
+html.retro-terminal .markdown-prose {
+  color: var(--retro-fg);
+}
+
+html.retro-terminal .markdown-prose :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal .markdown-prose :is(h1, h2, h3, h4, h5, h6) :is(strong, b, span) {
+  color: var(--retro-blue) !important;
+}
+
+html.retro-terminal .markdown-prose h1 {
+  border-bottom: 1px solid var(--retro-blue-rule);
+  padding-bottom: 0.2rem;
+}
+
+html.retro-terminal .markdown-prose :is(p, li, blockquote, dd) :is(strong, b) {
+  color: var(--retro-white) !important;
+}
+
+html.retro-terminal .markdown-prose a {
+  color: var(--retro-blue-bright) !important;
+  text-decoration: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--retro-blue-border);
+}
+
+html.retro-terminal .markdown-prose a:hover {
+  background-color: var(--retro-blue);
+  color: #000000 !important;
+}
+
+html.retro-terminal .markdown-prose code:not(pre code) {
+  background-color: rgba(118, 140, 230, 0.14) !important;
+  color: var(--retro-white) !important;
+  border: 0 !important;
+}
+
+html.retro-terminal .markdown-prose pre {
+  background-color: #000000 !important;
+  border: 1px solid var(--retro-rule) !important;
+  box-shadow: none !important;
+  color: var(--retro-fg) !important;
+}
+
+html.retro-terminal .markdown-prose blockquote {
+  border: 0 !important;
+  border-inline-start: 2px solid var(--retro-blue) !important;
+  background-color: transparent !important;
+  color: var(--retro-fg-muted) !important;
+}
+
+html.retro-terminal .reasoning-prose {
+  color: var(--retro-fg-muted) !important;
+}
+
+/* Hide iBot robot mascot images & aura in ProteX mode */
+html.retro-terminal :is(.ibot-newchat-logo, .ibot-input-mark, .ibot-avatar-badge, .sidebar-new-chat-icon, .ibot-newchat-aura-wrap) {
+  display: none !important;
 }
 
 /* ========================================================================
@@ -947,11 +1616,27 @@ html.retro-terminal .ibot-wordmark-i {
 }
 
 /* ========================================================================
-   Markdown Prose
+   Markdown Prose & Reasoning Prose (strict iBot app.css parity)
    ======================================================================== */
+.markdown-prose {
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.75;
+  word-break: break-word;
+}
+
+.markdown-prose > *:first-child {
+  margin-top: 0;
+}
+
+.markdown-prose > *:last-child {
+  margin-bottom: 0;
+}
+
 .markdown-prose p {
   margin-top: 0;
   margin-bottom: 0.75rem;
+  line-height: 1.75;
 }
 
 .markdown-prose p:last-child {
@@ -959,36 +1644,60 @@ html.retro-terminal .ibot-wordmark-i {
 }
 
 .markdown-prose h1 {
-  margin-top: 1.25rem;
-  margin-bottom: 0.6rem;
+  margin-top: 1.5rem;
+  margin-bottom: 0.625rem;
   font-size: 1.1875rem;
   font-weight: 600;
+  line-height: 1.375;
   letter-spacing: -0.018em;
+  color: #111827;
 }
 
 .markdown-prose h2 {
-  margin-top: 1.1rem;
+  margin-top: 1.25rem;
   margin-bottom: 0.5rem;
   font-size: 1.0625rem;
   font-weight: 600;
+  line-height: 1.375;
   letter-spacing: -0.014em;
+  color: #111827;
 }
 
 .markdown-prose h3 {
-  margin-top: 0.9rem;
-  margin-bottom: 0.4rem;
+  margin-top: 1rem;
+  margin-bottom: 0.375rem;
   font-size: 0.96875rem;
   font-weight: 600;
+  line-height: 1.375;
+  letter-spacing: -0.01em;
+  color: #111827;
+}
+
+.markdown-prose h4 {
+  margin-top: 0.875rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #111827;
+}
+
+html.dark .markdown-prose :is(h1, h2, h3, h4, strong) {
+  color: #f3f4f6;
+}
+
+.markdown-prose strong {
+  font-weight: 600;
+  color: #111827;
 }
 
 .markdown-prose ul {
-  margin: 0.5rem 0;
+  margin: 0.625rem 0;
   padding-left: 1.35rem;
   list-style-type: disc;
 }
 
 .markdown-prose ol {
-  margin: 0.5rem 0;
+  margin: 0.625rem 0;
   padding-left: 1.35rem;
   list-style-type: decimal;
 }
@@ -997,14 +1706,42 @@ html.retro-terminal .ibot-wordmark-i {
   margin: 0.25rem 0;
 }
 
+.markdown-prose li::marker {
+  color: #9ca3af;
+}
+
+html.dark .markdown-prose li::marker {
+  color: #6b7280;
+}
+
+.markdown-prose hr {
+  margin: 1.25rem 0;
+  border-color: rgba(229, 231, 235, 0.8);
+}
+
+html.dark .markdown-prose hr {
+  border-color: rgba(31, 41, 55, 0.7);
+}
+
 .markdown-prose a {
-  color: #0e385f;
+  color: #2563eb;
   text-decoration: underline;
+  text-decoration-color: rgba(37, 99, 235, 0.3);
   text-underline-offset: 2px;
+  transition: text-decoration-color 140ms ease;
+}
+
+.markdown-prose a:hover {
+  text-decoration-color: rgba(37, 99, 235, 0.8);
 }
 
 html.dark .markdown-prose a {
   color: #60a5fa;
+  text-decoration-color: rgba(96, 165, 250, 0.3);
+}
+
+html.dark .markdown-prose a:hover {
+  text-decoration-color: rgba(96, 165, 250, 0.8);
 }
 
 .markdown-prose blockquote {
@@ -1012,15 +1749,96 @@ html.dark .markdown-prose a {
   border-inline-start: 2px solid #cbd5e1;
   background-color: rgba(248, 250, 252, 0.8);
   border-radius: 0 0.5rem 0.5rem 0;
-  padding: 0.5rem 0.85rem;
+  padding: 0.5rem 0.75rem 0.5rem 0.875rem;
   font-size: 0.875rem;
-  color: #475569;
+  line-height: 1.625;
+  color: #4b5563;
 }
 
 html.dark .markdown-prose blockquote {
   border-inline-start-color: #475569;
-  background-color: rgba(30, 41, 59, 0.45);
-  color: #cbd5e1;
+  background-color: rgba(30, 41, 59, 0.4);
+  color: #d1d5db;
+}
+
+.reasoning-prose {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.7;
+  color: #6b7280;
+  word-break: break-word;
+}
+
+html.dark .reasoning-prose {
+  color: #9ca3af;
+}
+
+/* Antigravity-inspired live activity timeline micro-animations */
+@keyframes ibot-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ibot-step-enter {
+  animation: ibot-step-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ibot-live-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.ibot-live-dot {
+  animation: ibot-live-pulse 1.5s ease-in-out infinite;
+}
+
+/* Subtle X/Y drag-pan scrollbars for tables & spreadsheets */
+.ibot-pan-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.16) transparent;
+}
+
+.ibot-pan-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.ibot-pan-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ibot-pan-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgba(15, 23, 42, 0.16);
+}
+
+.ibot-pan-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(15, 23, 42, 0.3);
+}
+
+html.dark .ibot-pan-scroll {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+html.dark .ibot-pan-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+html.dark .ibot-pan-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.32);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1030,8 +1848,34 @@ html.dark .markdown-prose blockquote {
   .ibot-stop-sparkle,
   .ibot-newchat-aura,
   .ibot-input-mark,
-  .ibot-input-mark-hidden {
+  .ibot-input-mark-hidden,
+  .ibot-step-enter,
+  .ibot-live-dot {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* Layered important overrides to beat Tailwind v4 `!` utilities (e.g. !rounded-full, !border-gray-800) */
+@layer utilities {
+  html.retro-terminal,
+  html.retro-terminal *,
+  html.retro-terminal *::before,
+  html.retro-terminal *::after {
+    border-radius: 0 !important;
+  }
+
+  html.retro-terminal table :is(thead tr, th) {
+    border-top: 0 !important;
+    border-inline: 0 !important;
+    border-bottom: 1px solid #768ce6 !important;
+  }
+
+  html.retro-terminal table tbody td {
+    border: 0 !important;
+  }
+
+  html.retro-terminal table tbody tr:last-child td {
+    border-bottom: 1px solid var(--retro-rule) !important;
   }
 }

@@ -259,7 +259,7 @@ export function VersionHistoryBar({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-7 items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 text-[11.5px] text-gray-600 transition-colors hover:bg-gray-50 dark:border-white/[0.1] dark:bg-transparent dark:text-gray-300"
+        className="flex h-7 items-center gap-1.5 rounded-full bg-black/[0.045] px-2.5 text-[11.5px] text-gray-600 transition-colors hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]"
       >
         <History className="size-3" />
         <span>{latest ? `v${latest.version_num}` : isZh ? '版本' : 'History'}</span>

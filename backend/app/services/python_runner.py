@@ -23,12 +23,22 @@ def extract_tool_specs(code: str) -> list[dict[str, Any]]:
         if name.startswith("_"):
             continue
         sig = inspect.signature(fn)
-        params = [p for p in sig.parameters if p != "self" and not p.startswith("__")]
+        params: list[str] = []
+        required: list[str] = []
+        for p_name, p_obj in sig.parameters.items():
+            if p_name == "self" or p_name.startswith("__"):
+                continue
+            if p_obj.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                continue
+            params.append(p_name)
+            if p_obj.default is inspect.Parameter.empty:
+                required.append(p_name)
         specs.append(
             {
                 "name": name,
                 "description": (inspect.getdoc(fn) or "").strip(),
                 "parameters": params,
+                "required": required,
             }
         )
     return specs
@@ -76,13 +86,24 @@ def extract_valves_spec(code: str) -> dict[str, Any] | None:
     return {"title": "Valves", "type": "object", "properties": props} if props else None
 
 
+async def _noop_event_emitter(_event: dict[str, Any]) -> None:
+    return None
+
+
 async def execute_python_tool(
     code: str,
     method_name: str,
     arguments: dict[str, Any],
     valves: dict[str, Any] | None = None,
+    *,
+    user: dict[str, Any] | None = None,
+    files: list[dict[str, Any]] | None = None,
+    metadata: dict[str, Any] | None = None,
+    chat_id: str | None = None,
+    message_id: str | None = None,
+    event_emitter: Any = None,
 ) -> Any:
-    """Execute a specific method on an inline Python Tools class with hydrated Valves."""
+    """Execute a specific method on an inline Python Tools class with hydrated Valves and runtime context."""
     namespace: dict[str, Any] = {}
     exec(compile(code, "<ibot_tool>", "exec"), namespace)
     tools_cls = namespace.get("Tools")
@@ -102,7 +123,33 @@ async def execute_python_tool(
     fn = getattr(instance, method_name, None)
     if fn is None or not callable(fn):
         raise ValueError(f"Tool method '{method_name}' not found.")
-    result = fn(**arguments)
+
+    sig = inspect.signature(fn)
+    params = sig.parameters
+    accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+    call_kwargs: dict[str, Any] = {}
+    for k, v in (arguments or {}).items():
+        if accepts_varkw or k in params:
+            call_kwargs[k] = v
+
+    runtime_ctx: dict[str, Any] = {
+        "__user__": user,
+        "__files__": files if files is not None else [],
+        "__metadata__": metadata if metadata is not None else {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "files": files if files is not None else [],
+        },
+        "__chat_id__": chat_id,
+        "__message_id__": message_id,
+        "__event_emitter__": event_emitter or _noop_event_emitter,
+    }
+    for dunder_key, dunder_val in runtime_ctx.items():
+        if dunder_key in params and dunder_key not in call_kwargs:
+            call_kwargs[dunder_key] = dunder_val
+
+    result = fn(**call_kwargs)
     if inspect.isawaitable(result):
         return await result
     return result

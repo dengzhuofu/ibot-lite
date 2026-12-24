@@ -5,6 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <title>iBot</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('ibot_theme');
+          if (t === 'retro-terminal') {
+            document.documentElement.classList.add('dark', 'retro-terminal', 'font-pixel');
+            document.documentElement.style.backgroundColor = '#000000';
+          } else if (t === 'oled-dark') {
+            document.documentElement.classList.add('dark', 'oled-dark');
+          } else if (t === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else if (t === 'sidebar-navy') {
+            document.documentElement.classList.add('sidebar-navy');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="antialiased">
     <div id="root"></div>

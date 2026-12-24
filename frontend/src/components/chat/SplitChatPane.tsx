@@ -41,7 +41,7 @@ export function SplitChatPane({
   onClose,
 }: SplitChatPaneProps) {
   const { config } = useAuthStore();
-  const { chats, folders, selectedModelId, refreshChats } = useChatStore();
+  const { chats, folders, selectedModelId, refreshChats, updateChatTitle } = useChatStore();
   const { temporaryChat, locale, t } = useUiStore();
   const isZh = locale === 'zh-CN';
   const showTelemetry = config?.features?.chat_telemetry !== false;
@@ -62,11 +62,13 @@ export function SplitChatPane({
   const [selectedToolIds, setSelectedToolIds] = useState<string[]>([]);
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [scrolledUp, setScrolledUp] = useState(false);
   const [historyQuery, setHistoryQuery] = useState('');
   const [historyExpanded, setHistoryExpanded] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const dragCounterRef = useRef(0);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const currentChat = chats.find((c) => c.id === paneChatId);
@@ -181,7 +183,11 @@ export function SplitChatPane({
 
     const tempUserId = `su-${Date.now()}`;
     const tempAssistantId = `sa-${Date.now()}`;
-    const historySnapshot = messages.map((m) => ({ role: m.role, content: m.content }));
+    const historySnapshot = messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
+    }));
     const currentAttachments = [...attachments];
 
     const userBubble: ChatMessageItem = {
@@ -256,14 +262,81 @@ export function SplitChatPane({
           );
         } else if (ev.type === 'reasoning') {
           setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== realAssistantId) return m;
+              const nextReasoning = (m.reasoning || '') + ev.content;
+              if (!ev.id) {
+                return { ...m, reasoning: nextReasoning };
+              }
+              const existing = m.status_history || [];
+              const idx = existing.findIndex((s) => s.id === ev.id);
+              const nextHistory =
+                idx >= 0
+                  ? existing.map((s, i) =>
+                      i === idx ? { ...s, content: (s.content || '') + ev.content } : s
+                    )
+                  : [
+                      ...existing,
+                      {
+                        id: ev.id,
+                        action: 'thinking',
+                        step: ev.step,
+                        description: '思考过程',
+                        content: ev.content,
+                        done: false,
+                      },
+                    ];
+              return { ...m, reasoning: nextReasoning, status_history: nextHistory };
+            })
+          );
+        } else if (ev.type === 'status') {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== realAssistantId) return m;
+              const existing = m.status_history || [];
+              const sid = ev.status.id;
+              if (sid) {
+                const idx = existing.findIndex((s) => s.id === sid);
+                if (idx >= 0) {
+                  return {
+                    ...m,
+                    status_history: existing.map((s, i) => (i === idx ? ev.status : s)),
+                  };
+                }
+              }
+              return { ...m, status_history: [...existing, ev.status] };
+            })
+          );
+        } else if (ev.type === 'sources') {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === realAssistantId ? { ...m, sources: ev.sources } : m))
+          );
+        } else if (ev.type === 'tool_call') {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== realAssistantId) return m;
+              const existing = m.tool_calls || [];
+              const idx = existing.findIndex((t) => t.id === ev.tool_call.id);
+              const nextCalls =
+                idx >= 0
+                  ? existing.map((t, i) => (i === idx ? { ...t, ...ev.tool_call } : t))
+                  : [...existing, ev.tool_call];
+              return { ...m, tool_calls: nextCalls };
+            })
+          );
+        } else if (ev.type === 'files') {
+          setMessages((prev) =>
             prev.map((m) =>
               m.id === realAssistantId
-                ? { ...m, reasoning: (m.reasoning || '') + ev.content }
+                ? { ...m, attachments: ev.files }
                 : m
             )
           );
         } else if (ev.type === 'title') {
-          if (ev.title) setPaneTitle(ev.title);
+          if (ev.title) {
+            setPaneTitle(ev.title);
+            if (ev.chat_id) updateChatTitle(ev.chat_id, ev.title);
+          }
         } else if (ev.type === 'usage') {
           setMessages((prev) =>
             prev.map((m) => (m.id === realAssistantId ? { ...m, usage: ev.usage } : m))
@@ -280,7 +353,20 @@ export function SplitChatPane({
           setMessages((prev) =>
             prev.map((m) =>
               m.id === realAssistantId
-                ? { ...m, done: true, usage: ev.usage || m.usage, sources: ev.sources || m.sources }
+                ? {
+                    ...m,
+                    done: true,
+                    usage: ev.usage || m.usage,
+                    sources: ev.sources || m.sources,
+                    tool_calls:
+                      ev.tool_calls && ev.tool_calls.length > 0 ? ev.tool_calls : m.tool_calls,
+                    status_history:
+                      ev.status_history && ev.status_history.length > 0
+                        ? ev.status_history
+                        : m.status_history,
+                    attachments:
+                      ev.attachments && ev.attachments.length > 0 ? ev.attachments : m.attachments,
+                  }
                 : m
             )
           );
@@ -345,12 +431,39 @@ export function SplitChatPane({
     onToggleWebSearch: () => setWebSearch((v) => !v),
     webEngine,
     onChangeWebEngine: setWebEngine,
+    isDraggingFiles: draggingFiles,
   };
 
   return (
     <div
       data-chat-chrome=""
       onMouseDown={onFocus}
+      onDragEnter={(e) => {
+        if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+        e.preventDefault();
+        dragCounterRef.current += 1;
+        setDraggingFiles(true);
+      }}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+        e.preventDefault();
+        dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+        if (dragCounterRef.current === 0) setDraggingFiles(false);
+      }}
+      onDrop={(e) => {
+        if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+        e.preventDefault();
+        dragCounterRef.current = 0;
+        setDraggingFiles(false);
+        if (e.dataTransfer.files?.length) {
+          void handleUploadFiles(e.dataTransfer.files);
+        }
+      }}
       className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-950"
     >
       {/* Symmetrical Top Bar matching ChatNavbar (folder / Title  ...  ⋮  ×) */}
@@ -402,6 +515,24 @@ export function SplitChatPane({
                 setTitleDraft(paneTitle);
                 setEditingTitle(true);
               }}
+              onRegenerateTitle={
+                paneChatId && !temporaryChat
+                  ? async () => {
+                      const tid = toast.loading(isZh ? '正在生成归纳标题…' : 'Generating title…');
+                      try {
+                        const updated = await api.generateChatTitle(paneChatId);
+                        setPaneTitle(updated.title);
+                        updateChatTitle(updated.id, updated.title);
+                        toast.success(
+                          isZh ? `标题已更新：${updated.title}` : `Title updated: ${updated.title}`,
+                          { id: tid }
+                        );
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : String(err), { id: tid });
+                      }
+                    }
+                  : undefined
+              }
               onTogglePin={
                 paneChatId && currentChat
                   ? async () => {

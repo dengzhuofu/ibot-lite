@@ -178,10 +178,9 @@ export function PersonalGeneralTab() {
             onChange={(v) => setTheme(v as ThemeMode, true)}
             options={[
               { value: 'system', label: isZh ? '跟随系统' : 'System' },
+              { value: 'oled-dark', label: t('settings.themeDark') },
               { value: 'light', label: t('settings.themeLight') },
               { value: 'sidebar-navy', label: t('settings.themeNavy') },
-              { value: 'dark', label: t('settings.themeDark') },
-              { value: 'oled-dark', label: isZh ? 'OLED 纯黑' : 'OLED Dark' },
               { value: 'retro-terminal', label: t('settings.themeRetro') },
             ]}
           />

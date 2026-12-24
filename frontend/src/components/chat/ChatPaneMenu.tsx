@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   Share2,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useUiStore } from '@/stores/ui';
@@ -20,6 +21,7 @@ interface ChatPaneMenuProps {
   isSplitActive?: boolean;
   buttonId?: string;
   onRename?: () => void;
+  onRegenerateTitle?: () => void;
   onTogglePin?: () => void;
   onArchive?: () => void;
   onShare?: () => void;
@@ -37,6 +39,7 @@ export function ChatPaneMenu({
   isSplitActive = false,
   buttonId,
   onRename,
+  onRegenerateTitle,
   onTogglePin,
   onArchive,
   onShare,
@@ -170,6 +173,19 @@ export function ChatPaneMenu({
                   >
                     <Pencil className="size-3.5 shrink-0" />
                     <span>{t('chat.rename')}</span>
+                  </button>
+                )}
+                {onRegenerateTitle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeAll();
+                      onRegenerateTitle();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                  >
+                    <Sparkles className="size-3.5 shrink-0" />
+                    <span>{isZh ? 'AI 生成标题' : 'Generate Title'}</span>
                   </button>
                 )}
                 {onTogglePin && (

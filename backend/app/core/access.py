@@ -188,6 +188,7 @@ async def ensure_schema_upgrades(engine: AsyncEngine) -> None:
         "ALTER TABLE prompts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;",
         "ALTER TABLE prompts ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;",
         "ALTER TABLE prompts ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS status_history JSONB NOT NULL DEFAULT '[]'::jsonb;",
         """
         CREATE TABLE IF NOT EXISTS resource_versions (
             id VARCHAR(64) PRIMARY KEY,
@@ -238,6 +239,61 @@ async def ensure_schema_upgrades(engine: AsyncEngine) -> None:
             updated_at BIGINT NOT NULL,
             PRIMARY KEY (user_id, app_id)
         );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS model_usage_logs (
+            id VARCHAR(64) PRIMARY KEY,
+            user_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+            model_id VARCHAR(128) NOT NULL,
+            base_model_id VARCHAR(128),
+            chat_id VARCHAR(128),
+            message_id VARCHAR(64),
+            source VARCHAR(32) NOT NULL DEFAULT 'chat',
+            input_tokens BIGINT NOT NULL DEFAULT 0,
+            output_tokens BIGINT NOT NULL DEFAULT 0,
+            total_tokens BIGINT NOT NULL DEFAULT 0,
+            has_usage BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at BIGINT NOT NULL
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_model_usage_logs_created_at ON model_usage_logs (created_at);",
+        "CREATE INDEX IF NOT EXISTS ix_model_usage_logs_model_created ON model_usage_logs (model_id, created_at);",
+        "CREATE INDEX IF NOT EXISTS ix_model_usage_logs_user_created ON model_usage_logs (user_id, created_at);",
+        "CREATE INDEX IF NOT EXISTS ix_model_usage_logs_source_created ON model_usage_logs (source, created_at);",
+        "CREATE INDEX IF NOT EXISTS ix_model_usage_logs_message_id ON model_usage_logs (message_id);",
+        """
+        INSERT INTO model_usage_logs (
+            id, user_id, model_id, base_model_id, chat_id, message_id,
+            source, input_tokens, output_tokens, total_tokens, has_usage, created_at
+        )
+        SELECT
+            'bf_' || cm.id,
+            c.user_id,
+            COALESCE(NULLIF(cm.model_id, ''), NULLIF(c.model_id, ''), 'unknown'),
+            m.base_model_id,
+            cm.chat_id,
+            cm.id,
+            'chat',
+            COALESCE((cm.usage->>'prompt_tokens')::bigint, (cm.usage->>'input_tokens')::bigint, 0),
+            COALESCE((cm.usage->>'completion_tokens')::bigint, (cm.usage->>'output_tokens')::bigint, 0),
+            COALESCE(
+                NULLIF((cm.usage->>'total_tokens')::bigint, 0),
+                COALESCE((cm.usage->>'prompt_tokens')::bigint, (cm.usage->>'input_tokens')::bigint, 0)
+                + COALESCE((cm.usage->>'completion_tokens')::bigint, (cm.usage->>'output_tokens')::bigint, 0)
+            ),
+            (
+                COALESCE((cm.usage->>'total_tokens')::bigint, 0) > 0
+                OR COALESCE((cm.usage->>'prompt_tokens')::bigint, 0) > 0
+                OR COALESCE((cm.usage->>'completion_tokens')::bigint, 0) > 0
+            ),
+            cm.created_at
+        FROM chat_messages cm
+        JOIN chats c ON c.id = cm.chat_id
+        LEFT JOIN models m ON m.id = COALESCE(NULLIF(cm.model_id, ''), c.model_id)
+        WHERE cm.role = 'assistant'
+          AND NOT EXISTS (
+              SELECT 1 FROM model_usage_logs l WHERE l.message_id = cm.id
+          );
         """,
     ]
     async with engine.begin() as conn:

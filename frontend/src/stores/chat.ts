@@ -15,6 +15,18 @@ import {
   type ToolItem,
 } from '@/api/client';
 
+export interface PreviewTarget {
+  fileId?: string;
+  name: string;
+  url?: string;
+  size?: number;
+  contentType?: string;
+  /** Optional inline content for previewing HTML/SVG/code blocks directly from chat */
+  inlineContent?: string;
+  inlineCategory?: 'html' | 'svg' | 'markdown' | 'code' | 'json' | 'csv' | 'text';
+  innerPath?: string;
+}
+
 interface ChatState {
   models: ModelItem[];
   modelGroups: ModelGroupItem[];
@@ -33,9 +45,12 @@ interface ChatState {
   notifications: NotificationItem[];
   unreadNotifications: number;
   searchModalOpen: boolean;
+  previewTarget: PreviewTarget | null;
 
   setSelectedModelId: (id: string) => void;
   setSearchModalOpen: (open: boolean) => void;
+  openPreview: (target: PreviewTarget) => void;
+  closePreview: () => void;
   loadWorkspaceMeta: () => Promise<void>;
   refreshChats: (q?: string) => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -43,6 +58,7 @@ interface ChatState {
   newChat: () => void;
   setMessages: (updater: ChatMessageItem[] | ((prev: ChatMessageItem[]) => ChatMessageItem[])) => void;
   setActiveChatMeta: (chatId: string | null, title: string) => void;
+  updateChatTitle: (chatId: string, title: string) => void;
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -63,6 +79,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   notifications: [],
   unreadNotifications: 0,
   searchModalOpen: false,
+  previewTarget: null,
 
   setSelectedModelId: (id) => {
     localStorage.setItem('ibot_model_id', id);
@@ -70,6 +87,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setSearchModalOpen: (open) => set({ searchModalOpen: open }),
+  openPreview: (target) => set({ previewTarget: target }),
+  closePreview: () => set({ previewTarget: null }),
 
   loadWorkspaceMeta: async () => {
     const [
@@ -153,6 +172,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   setActiveChatMeta: (chatId, title) => {
-    set({ activeChatId: chatId, activeChatTitle: title });
+    set((s) => ({
+      activeChatId: chatId,
+      activeChatTitle: title,
+      chats:
+        chatId && title
+          ? s.chats.map((c) => (c.id === chatId ? { ...c, title } : c))
+          : s.chats,
+    }));
+  },
+
+  updateChatTitle: (chatId, title) => {
+    set((s) => ({
+      activeChatTitle: s.activeChatId === chatId ? title : s.activeChatTitle,
+      chats: s.chats.map((c) => (c.id === chatId ? { ...c, title } : c)),
+    }));
   },
 }));

@@ -194,6 +194,7 @@ class ChatMessage(Base):
     model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     attachments: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
     tool_calls: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    status_history: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
     sources: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
     usage: Mapped[dict] = mapped_column(JsonType, nullable=False, default=dict)
     feedback: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 | -1 | None
@@ -221,4 +222,38 @@ class SharedChat(Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     snapshot: Mapped[list] = mapped_column(JsonType, nullable=False, default=list)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=epoch_now)
+
+
+class ModelUsageLog(Base):
+    """Lightweight metering log for every model/Agent invocation (saved, temporary, channel, API).
+
+    Stores zero prompt or response text so temporary chats remain private while still
+    powering call-count and token analytics per model/Agent and per user.
+    """
+
+    __tablename__ = "model_usage_logs"
+    __table_args__ = (
+        Index("ix_model_usage_logs_created_at", "created_at"),
+        Index("ix_model_usage_logs_model_created", "model_id", "created_at"),
+        Index("ix_model_usage_logs_user_created", "user_id", "created_at"),
+        Index("ix_model_usage_logs_source_created", "source", "created_at"),
+        Index("ix_model_usage_logs_message_id", "message_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    model_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    base_model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    chat_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="chat")
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    total_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    has_usage: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False, default=epoch_now)

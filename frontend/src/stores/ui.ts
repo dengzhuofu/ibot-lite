@@ -33,8 +33,8 @@ export const FONT_PRESETS: { id: string; labelZh: string; labelEn: string; value
   },
   {
     id: 'pixel',
-    labelZh: '复古像素 (RetroPixel)',
-    labelEn: 'Retro Pixel',
+    labelZh: 'ProteX',
+    labelEn: 'ProteX',
     value: "'RetroPixel', monospace",
   },
 ];
@@ -180,23 +180,39 @@ interface UiState {
   t: (key: string) => string;
 }
 
+export function normalizeThemeMode(theme: string | null | undefined): ThemeMode {
+  if (!theme) return 'light';
+  if (theme === 'dark') return 'oled-dark';
+  if (
+    theme === 'system' ||
+    theme === 'light' ||
+    theme === 'sidebar-navy' ||
+    theme === 'oled-dark' ||
+    theme === 'retro-terminal'
+  ) {
+    return theme;
+  }
+  return 'light';
+}
+
 export function applyThemeToDocument(theme: ThemeMode) {
+  const normalized = normalizeThemeMode(theme);
   const html = document.documentElement;
   html.classList.remove('dark', 'oled-dark', 'sidebar-navy', 'retro-terminal', 'font-pixel');
-  if (theme === 'system') {
+  html.style.removeProperty('background-color');
+  if (normalized === 'system') {
     const prefersDark =
       typeof window !== 'undefined' &&
       window.matchMedia &&
       window.matchMedia('(prefers-color-scheme: dark)').matches;
     if (prefersDark) html.classList.add('dark');
-  } else if (theme === 'dark') {
-    html.classList.add('dark');
-  } else if (theme === 'oled-dark') {
+  } else if (normalized === 'oled-dark') {
     html.classList.add('dark', 'oled-dark');
-  } else if (theme === 'sidebar-navy') {
+  } else if (normalized === 'sidebar-navy') {
     html.classList.add('sidebar-navy');
-  } else if (theme === 'retro-terminal') {
+  } else if (normalized === 'retro-terminal') {
     html.classList.add('dark', 'retro-terminal', 'font-pixel');
+    html.style.backgroundColor = '#000000';
   }
 }
 
@@ -218,7 +234,10 @@ export function applyContrastToDocument(highContrast: boolean) {
   document.documentElement.classList.toggle('high-contrast', Boolean(highContrast));
 }
 
-const initialTheme = (localStorage.getItem('ibot_theme') as ThemeMode) || 'light';
+const initialTheme = normalizeThemeMode(localStorage.getItem('ibot_theme'));
+if (localStorage.getItem('ibot_theme') === 'dark') {
+  localStorage.setItem('ibot_theme', 'oled-dark');
+}
 const initialLocale = (localStorage.getItem('ibot_locale') as Locale) || 'zh-CN';
 const initialScale = Number(localStorage.getItem('ibot_text_scale') || '1') || 1;
 const initialFont = localStorage.getItem('ibot_font_family') || '';
@@ -261,11 +280,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   settingsTab: 'general',
 
   setTheme: (theme, sync = true) => {
-    localStorage.setItem('ibot_theme', theme);
-    applyThemeToDocument(theme);
-    set({ theme });
+    const nextTheme = normalizeThemeMode(theme);
+    localStorage.setItem('ibot_theme', nextTheme);
+    applyThemeToDocument(nextTheme);
+    set({ theme: nextTheme });
     if (sync) {
-      syncSettingsToBackend({ theme });
+      syncSettingsToBackend({ theme: nextTheme });
       const isZh = get().locale === 'zh-CN';
       notifyUpdated(isZh, isZh ? '主题已更新' : 'Theme updated');
     }
@@ -358,7 +378,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     const serverUi = (us.ui && typeof us.ui === 'object' ? us.ui : {}) as Record<string, unknown>;
     const mergedUi = { ...DEFAULT_UI_PREFS, ...du, ...get().uiPrefs, ...serverUi };
 
-    const nextTheme = (us.theme as ThemeMode) || get().theme;
+    const nextTheme = normalizeThemeMode((us.theme as string) || get().theme);
     const nextLocale = (us.locale as Locale) || get().locale;
     const nextScale = typeof us.textScale === 'number' ? us.textScale : get().textScale;
     const nextFont = typeof us.fontFamily === 'string' ? us.fontFamily : get().fontFamily;

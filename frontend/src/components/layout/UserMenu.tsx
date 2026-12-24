@@ -2,17 +2,19 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
-  Calendar,
   ChevronRight,
-  Clock,
-  FileText,
-  Layers,
   LogOut,
   Pin,
   PinOff,
   Settings,
   User as UserIcon,
 } from 'lucide-react';
+import {
+  AutomationsIcon,
+  CalendarIcon,
+  NotesIcon,
+  WorkspaceIcon,
+} from '@/components/layout/SidebarIcons';
 import { useAuthStore } from '@/stores/auth';
 import { useUiStore } from '@/stores/ui';
 
@@ -57,10 +59,10 @@ export function UserMenu({ open, anchorEl, onClose }: UserMenuProps) {
   const left = rect ? Math.min(rect.left + 8, window.innerWidth - 290) : 12;
 
   const workspaceItems = [
-    { id: 'workspace', label: t('nav.workspace'), href: '/workspace', icon: Layers },
-    { id: 'notes', label: t('nav.notes'), href: '/notes', icon: FileText },
-    { id: 'calendar', label: t('nav.calendar'), href: '/calendar', icon: Calendar },
-    { id: 'automations', label: t('nav.automations'), href: '/automations', icon: Clock },
+    { id: 'workspace', label: t('nav.workspace'), href: '/workspace', icon: WorkspaceIcon, pinnable: true },
+    { id: 'notes', label: t('nav.notes'), href: '/notes', icon: NotesIcon, pinnable: true },
+    { id: 'calendar', label: t('nav.calendar'), href: '/calendar', icon: CalendarIcon, pinnable: true },
+    { id: 'automations', label: t('nav.automations'), href: '/automations', icon: AutomationsIcon, pinnable: false },
   ];
 
   return createPortal(
@@ -119,26 +121,28 @@ export function UserMenu({ open, anchorEl, onClose }: UserMenuProps) {
                 }}
                 className="user-menu-pill-row flex flex-1 min-w-0 items-center text-left"
               >
-                <Icon className="size-4 shrink-0 text-neutral-700 dark:text-neutral-200" strokeWidth={1.6} />
+                <Icon className="size-4 shrink-0 text-neutral-700 dark:text-neutral-200" strokeWidth={1.5} />
                 <span className="truncate">{item.label}</span>
               </button>
-              <button
-                type="button"
-                title={pinned ? t('nav.unpinSidebar') : t('nav.pinSidebar')}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  togglePinnedMenuItem(item.id);
-                }}
-                className={`mr-1.5 flex size-6 items-center justify-center rounded-full opacity-0 transition group-hover:opacity-75 hover:!opacity-100 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] ${
-                  pinned ? 'text-[#0e385f] dark:text-[#84bdf0]' : 'text-neutral-500 dark:text-neutral-400'
-                }`}
-              >
-                {pinned ? (
-                  <PinOff className="size-3.5" strokeWidth={1.6} />
-                ) : (
-                  <Pin className="size-3.5" strokeWidth={1.6} />
-                )}
-              </button>
+              {item.pinnable && (
+                <button
+                  type="button"
+                  title={pinned ? t('nav.unpinSidebar') : t('nav.pinSidebar')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePinnedMenuItem(item.id);
+                  }}
+                  className={`mr-1.5 flex size-6 items-center justify-center rounded-full opacity-0 transition group-hover:opacity-75 hover:!opacity-100 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] ${
+                    pinned ? 'text-[#0e385f] dark:text-[#84bdf0]' : 'text-neutral-500 dark:text-neutral-400'
+                  }`}
+                >
+                  {pinned ? (
+                    <PinOff className="size-3.5" strokeWidth={1.6} />
+                  ) : (
+                    <Pin className="size-3.5" strokeWidth={1.6} />
+                  )}
+                </button>
+              )}
             </div>
           );
         })}

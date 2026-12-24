@@ -14,7 +14,7 @@ export function AuthPage({ allowPasswordLogin = false }: { allowPasswordLogin?: 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { config, user, setSession, bootstrap } = useAuthStore();
-  const { locale, t } = useUiStore();
+  const { locale, theme, t } = useUiStore();
 
   // Exact match to iBot: only expose password form on /auth/test-login
   const showPasswordForm = allowPasswordLogin;
@@ -199,14 +199,16 @@ export function AuthPage({ allowPasswordLogin = false }: { allowPasswordLogin?: 
 
                     {!showPasswordForm && (
                       <>
-                        <div className="mt-6 mb-4 flex justify-center">
-                          <img
-                            src="/ibot-logo.png"
-                            className="h-[104px] w-auto object-contain select-none"
-                            alt="iBot"
-                            draggable={false}
-                          />
-                        </div>
+                        {theme !== 'retro-terminal' && (
+                          <div className="mt-6 mb-4 flex justify-center">
+                            <img
+                              src="/ibot-logo.png"
+                              className="h-[104px] w-auto object-contain select-none"
+                              alt="iBot"
+                              draggable={false}
+                            />
+                          </div>
+                        )}
                         <p className="mx-auto max-w-[260px] text-balance text-[0.8125rem] leading-relaxed text-gray-500 dark:text-gray-400">
                           {t('auth.ssoHint')}
                         </p>

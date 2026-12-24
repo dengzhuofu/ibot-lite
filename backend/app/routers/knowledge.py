@@ -1,4 +1,4 @@
-"""Knowledge base CRUD, directory tree, webpage ingestion, file preview/edit, reset, export, and RAG."""
+"""Knowledge base CRUD, external knowledge sources, directory tree, webpage ingestion, file preview/edit, reset, export, and RAG."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import hashlib
 import io
 import re
 import zipfile
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,10 +26,22 @@ from app.core.access import (
 )
 from app.core.audit import record_operation_log
 from app.core.database import get_db
-from app.core.security import get_verified_user
+from app.core.security import get_admin_user, get_verified_user
 from app.models.auth import User
 from app.models.base import epoch_now
 from app.models.knowledge import FileRecord, KnowledgeBase, KnowledgeDirectory, KnowledgeFile
+from app.retrieval.external import (
+    extract_kb_external_descriptor,
+    get_external_connection_by_id,
+    get_external_connections,
+    normalize_connection_payload,
+    normalize_source_payload,
+    retrieve_external_knowledge,
+    retrieve_external_knowledge_for_connection,
+    sanitize_external_connection,
+    sanitize_kb_external_config,
+    set_external_connections,
+)
 from app.retrieval.service import ingest_file_into_kb, search_knowledge_bases
 from app.retrieval.vectors.factory import SUPPORTED_VECTOR_DBS, get_vector_backend
 from app.retrieval.web_search.service import run_web_search
@@ -98,6 +110,60 @@ class WebSearchTestPayload(BaseModel):
     engine: Literal["tavily", "searxng"] | None = None
 
 
+# ── External Knowledge Schemas (iBot parity + custom_http) ──────────────────
+
+
+class ExternalKnowledgeSourceForm(BaseModel):
+    type: str = "collection"
+    name: str = ""
+    config: dict[str, Any] | None = None
+
+
+class ExternalKnowledgeConnectionForm(BaseModel):
+    name: str
+    provider: str
+    endpoint: str
+    auth_config: dict[str, Any] | None = None
+    config: dict[str, Any] | None = None
+    capabilities: dict[str, Any] | None = None
+    enabled: bool = True
+
+
+class ExternalKnowledgeSourceTestForm(BaseModel):
+    connection_id: str | None = None
+    connection: ExternalKnowledgeConnectionForm
+    source: ExternalKnowledgeSourceForm
+    query: str
+    count: int = Field(default=5, ge=1, le=20)
+
+
+class ExternalKnowledgeRetrieveTestForm(BaseModel):
+    query: str
+    source: ExternalKnowledgeSourceForm | None = None
+    count: int = Field(default=5, ge=1, le=20)
+
+
+class ExternalKnowledgeSourceCreateForm(BaseModel):
+    name: str
+    description: str = ""
+    connection_id: str | None = None
+    connection: ExternalKnowledgeConnectionForm | None = None
+    source: ExternalKnowledgeSourceForm
+    access_grants: list[dict] | None = None
+    test_query: str
+    test_count: int = Field(default=5, ge=1, le=20)
+
+
+class ExternalKnowledgeSourceUpdateForm(BaseModel):
+    name: str
+    description: str = ""
+    connection: ExternalKnowledgeConnectionForm
+    source: ExternalKnowledgeSourceForm
+    access_grants: list[dict] | None = None
+    test_query: str
+    test_count: int = Field(default=5, ge=1, le=20)
+
+
 def _html_to_text(html: str) -> str:
     cleaned = re.sub(r"(?is)<(script|style|noscript|svg).*?>.*?</\1>", " ", html)
     cleaned = re.sub(r"(?is)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>", "\n", cleaned)
@@ -105,6 +171,23 @@ def _html_to_text(html: str) -> str:
     cleaned = re.sub(r"[ \t\r\f\v]+", " ", cleaned)
     cleaned = re.sub(r"\n\s*\n+", "\n\n", cleaned)
     return cleaned.strip()
+
+
+def _is_external_kb(kb: KnowledgeBase) -> bool:
+    return bool(kb.is_external or (kb.meta or {}).get("source") == "external")
+
+
+def _ensure_not_external(kb: KnowledgeBase) -> None:
+    if _is_external_kb(kb):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="External knowledge bases are read-only.",
+        )
+
+
+def _filter_read_only_grants(grants: list[dict] | None) -> list[dict]:
+    normalized = normalize_access_grants(grants or [])
+    return [g for g in normalized if g.get("permission") == "read"]
 
 
 async def _get_kb_with_access(
@@ -119,15 +202,549 @@ async def _get_kb_with_access(
     return kb, user_group_ids
 
 
+def _build_external_info(kb: KnowledgeBase, conn_map: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    if not _is_external_kb(kb):
+        return None
+    desc = extract_kb_external_descriptor(kb)
+    conn_id = desc.get("connection_id")
+    conn = conn_map.get(str(conn_id)) if conn_id else None
+    source = desc.get("source") or {}
+    provider = desc.get("provider") or (conn.get("provider") if conn else "custom_http")
+    return {
+        "connection_id": conn_id,
+        "provider": provider,
+        "source": source,
+        "auth_mode": desc.get("auth_mode") or "service_account",
+        "capabilities": desc.get("capabilities") or {"retrieve": True},
+        "enabled": conn.get("enabled", True) if conn else True,
+        "auth_configured": bool(
+            conn and isinstance(conn.get("auth_config"), dict)
+            and (conn["auth_config"].get("api_key") or conn["auth_config"].get("token"))
+        )
+        or bool((kb.external_config or {}).get("api_key")),
+        "health": conn.get("health") if conn else None,
+        "connection_name": conn.get("name") if conn else kb.name,
+    }
+
+
+async def _count_kbs_using_connection(db: AsyncSession, connection_id: str) -> int:
+    rows = (await db.execute(select(KnowledgeBase).where(KnowledgeBase.is_external.is_(True)))).scalars().all()
+    count = 0
+    for kb in rows:
+        desc = extract_kb_external_descriptor(kb)
+        if desc.get("connection_id") == connection_id:
+            count += 1
+    return count
+
+
+async def _run_external_source_test(
+    db: AsyncSession,
+    *,
+    connection: dict[str, Any],
+    source_form: ExternalKnowledgeSourceForm,
+    query: str,
+    count: int,
+    user: User,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not query or not query.strip():
+        raise HTTPException(status_code=400, detail="Test query is required.")
+    try:
+        source = normalize_source_payload(source_form.model_dump(), connection["provider"])
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        res = await retrieve_external_knowledge_for_connection(
+            db,
+            kb_id="external-test",
+            kb_name=connection.get("name") or "External Knowledge Test",
+            source=source,
+            connection=connection,
+            queries=[query.strip()],
+            count=count,
+            user_id=user.id,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"External retrieval test failed: {exc}") from exc
+
+    return source, {
+        "ok": True,
+        "documents": res.get("documents", [[]])[0],
+        "metadatas": res.get("metadatas", [[]])[0],
+        "distances": res.get("distances", [[]])[0],
+        "hits": res.get("hits", []),
+        "latency_ms": res.get("latency_ms", 0),
+    }
+
+
 @router.get("/vector-backends")
 async def list_vector_backends(_user: User = Depends(get_verified_user)):
     return {"backends": list(SUPPORTED_VECTOR_DBS)}
+
+
+# ── Admin External Knowledge Endpoints (must precede /{kb_id}) ──────────────
+
+
+@router.get("/external/connections")
+async def list_external_knowledge_connections(
+    _admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    connections = await get_external_connections(db)
+    ext_kbs = (await db.execute(select(KnowledgeBase).where(KnowledgeBase.is_external.is_(True)))).scalars().all()
+    usage: dict[str, int] = {}
+    for kb in ext_kbs:
+        cid = extract_kb_external_descriptor(kb).get("connection_id")
+        if cid:
+            usage[str(cid)] = usage.get(str(cid), 0) + 1
+
+    items = []
+    for c in connections:
+        s = sanitize_external_connection(c)
+        s["knowledge_count"] = usage.get(str(c.get("id")), 0)
+        items.append(s)
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/external/connections", status_code=status.HTTP_201_CREATED)
+async def create_external_knowledge_connection(
+    body: ExternalKnowledgeConnectionForm,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        conn = normalize_connection_payload(
+            name=body.name,
+            provider=body.provider,
+            endpoint=body.endpoint,
+            auth_config=body.auth_config,
+            config=body.config,
+            capabilities=body.capabilities,
+            enabled=body.enabled,
+            user_id=admin.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    connections = await get_external_connections(db)
+    connections.append(conn)
+    await set_external_connections(db, connections)
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=admin.id,
+        user_email=admin.email,
+        category="admin",
+        module="knowledge",
+        action="knowledge.external_connection.create",
+        summary=f"Created external knowledge connection {conn['name']} ({conn['provider']})",
+        target_type="external_knowledge_connection",
+        target_id=conn["id"],
+    )
+    await db.commit()
+    return sanitize_external_connection(conn)
+
+
+@router.patch("/external/connections/{conn_id}")
+async def update_external_knowledge_connection(
+    conn_id: str,
+    body: ExternalKnowledgeConnectionForm,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    connections = await get_external_connections(db)
+    idx = next((i for i, c in enumerate(connections) if c.get("id") == conn_id), None)
+    if idx is None:
+        raise HTTPException(status_code=404, detail="External connection not found.")
+
+    try:
+        updated = normalize_connection_payload(
+            name=body.name,
+            provider=body.provider,
+            endpoint=body.endpoint,
+            auth_config=body.auth_config,
+            config=body.config,
+            capabilities=body.capabilities,
+            enabled=body.enabled,
+            user_id=admin.id,
+            existing=connections[idx],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    connections[idx] = updated
+    await set_external_connections(db, connections)
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=admin.id,
+        user_email=admin.email,
+        category="admin",
+        module="knowledge",
+        action="knowledge.external_connection.update",
+        summary=f"Updated external knowledge connection {updated['name']} (enabled={updated['enabled']})",
+        target_type="external_knowledge_connection",
+        target_id=conn_id,
+    )
+    await db.commit()
+    return sanitize_external_connection(updated)
+
+
+@router.delete("/external/connections/{conn_id}")
+async def delete_external_knowledge_connection(
+    conn_id: str,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    connections = await get_external_connections(db)
+    target = next((c for c in connections if c.get("id") == conn_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="External connection not found.")
+    if await _count_kbs_using_connection(db, conn_id) > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="External connection is still used by knowledge bases.",
+        )
+
+    await set_external_connections(db, [c for c in connections if c.get("id") != conn_id])
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=admin.id,
+        user_email=admin.email,
+        category="admin",
+        module="knowledge",
+        action="knowledge.external_connection.delete",
+        summary=f"Deleted external knowledge connection {target.get('name')}",
+        target_type="external_knowledge_connection",
+        target_id=conn_id,
+    )
+    await db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/external/source/test")
+async def test_external_knowledge_source(
+    body: ExternalKnowledgeSourceTestForm,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    existing = None
+    if body.connection_id:
+        existing = await get_external_connection_by_id(db, body.connection_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="External connection not found.")
+
+    try:
+        conn = normalize_connection_payload(
+            name=body.connection.name,
+            provider=body.connection.provider,
+            endpoint=body.connection.endpoint,
+            auth_config=body.connection.auth_config,
+            config=body.connection.config,
+            capabilities=body.connection.capabilities,
+            enabled=True,  # Always allow testing even if currently toggled disabled
+            user_id=admin.id,
+            existing=existing,
+            forced_id=existing["id"] if existing else "external-test",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _, result = await _run_external_source_test(
+        db,
+        connection=conn,
+        source_form=body.source,
+        query=body.query,
+        count=body.count,
+        user=admin,
+    )
+    return result
+
+
+@router.post("/external/connections/{conn_id}/retrieve-test")
+async def test_external_connection_retrieval(
+    conn_id: str,
+    body: ExternalKnowledgeRetrieveTestForm,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conn = await get_external_connection_by_id(db, conn_id)
+    if not conn:
+        raise HTTPException(status_code=404, detail="External connection not found.")
+    source_form = body.source or ExternalKnowledgeSourceForm(name="", config={})
+    _, result = await _run_external_source_test(
+        db,
+        connection=conn,
+        source_form=source_form,
+        query=body.query,
+        count=body.count,
+        user=admin,
+    )
+    return result
+
+
+@router.post("/external/source/create", status_code=status.HTTP_201_CREATED)
+async def create_external_knowledge_source(
+    body: ExternalKnowledgeSourceCreateForm,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    clean_name = body.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Knowledge name is required.")
+
+    connections = await get_external_connections(db)
+    reusing_existing = False
+    if body.connection_id:
+        conn = next((c for c in connections if c.get("id") == body.connection_id), None)
+        if conn is None:
+            raise HTTPException(status_code=404, detail="External connection not found.")
+        reusing_existing = True
+    else:
+        if body.connection is None:
+            raise HTTPException(status_code=400, detail="Connection configuration is required.")
+        try:
+            conn = normalize_connection_payload(
+                name=body.connection.name or clean_name,
+                provider=body.connection.provider,
+                endpoint=body.connection.endpoint,
+                auth_config=body.connection.auth_config,
+                config=body.connection.config,
+                capabilities=body.connection.capabilities,
+                enabled=body.connection.enabled,
+                user_id=admin.id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    source, test_result = await _run_external_source_test(
+        db,
+        connection={**conn, "enabled": True},
+        source_form=body.source,
+        query=body.test_query,
+        count=body.test_count,
+        user=admin,
+    )
+    if not test_result.get("documents"):
+        raise HTTPException(status_code=400, detail="Test query returned no results.")
+
+    now = epoch_now()
+    conn["health"] = {
+        "ok": True,
+        "checked_at": now,
+        "latency_ms": test_result.get("latency_ms", 0),
+        "result_count": len(test_result.get("documents") or []),
+    }
+
+    grants = await validate_sharing_permissions(db, admin, body.access_grants or [], "knowledge")
+    grants = _filter_read_only_grants(grants)
+
+    if reusing_existing:
+        connections = [conn if c.get("id") == conn["id"] else c for c in connections]
+    else:
+        connections.append(conn)
+    await set_external_connections(db, connections)
+
+    ext_meta = {
+        "connection_id": conn["id"],
+        "source": source,
+        "provider": conn["provider"],
+        "auth_mode": "service_account",
+        "capabilities": {"retrieve": True},
+    }
+    kb = KnowledgeBase(
+        user_id=admin.id,
+        name=clean_name,
+        description=body.description.strip(),
+        vector_db="pgvector",
+        embedding_model="external",
+        chunk_size=800,
+        chunk_overlap=120,
+        is_external=True,
+        external_config={
+            "connection_id": conn["id"],
+            "provider": conn["provider"],
+            "source": source,
+        },
+        meta={
+            "source": "external",
+            "read_only": True,
+            "external": ext_meta,
+        },
+        access_grants=grants,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(kb)
+    await db.flush()
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=admin.id,
+        user_email=admin.email,
+        category="admin",
+        module="knowledge",
+        action="knowledge.external.create",
+        summary=f"Connected external knowledge source {kb.name} ({conn['provider']})",
+        target_type="knowledge",
+        target_id=kb.id,
+    )
+    await db.commit()
+
+    return {
+        "id": kb.id,
+        "user_id": kb.user_id,
+        "name": kb.name,
+        "description": kb.description,
+        "vector_db": kb.vector_db,
+        "is_external": True,
+        "external_config": sanitize_kb_external_config(kb.external_config),
+        "external_info": _build_external_info(kb, {conn["id"]: conn}),
+        "meta": kb.meta,
+        "access_grants": grants,
+        "write_access": False,
+        "can_manage": True,
+        "file_count": 0,
+        "created_at": kb.created_at,
+        "updated_at": kb.updated_at,
+    }
+
+
+@router.patch("/external/source/{kb_id}")
+async def update_external_knowledge_source(
+    kb_id: str,
+    body: ExternalKnowledgeSourceUpdateForm,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    kb = (await db.execute(select(KnowledgeBase).where(KnowledgeBase.id == kb_id))).scalar_one_or_none()
+    if kb is None or not _is_external_kb(kb):
+        raise HTTPException(status_code=404, detail="External knowledge base not found.")
+
+    clean_name = body.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Knowledge name is required.")
+
+    desc = extract_kb_external_descriptor(kb)
+    conn_id = desc.get("connection_id")
+    connections = await get_external_connections(db)
+    idx = next((i for i, c in enumerate(connections) if c.get("id") == conn_id), None)
+
+    existing_conn = connections[idx] if idx is not None else None
+    try:
+        updated_conn = normalize_connection_payload(
+            name=body.connection.name or clean_name,
+            provider=body.connection.provider,
+            endpoint=body.connection.endpoint,
+            auth_config=body.connection.auth_config,
+            config=body.connection.config,
+            capabilities=body.connection.capabilities,
+            enabled=body.connection.enabled,
+            user_id=admin.id,
+            existing=existing_conn,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    source, test_result = await _run_external_source_test(
+        db,
+        connection={**updated_conn, "enabled": True},
+        source_form=body.source,
+        query=body.test_query,
+        count=body.test_count,
+        user=admin,
+    )
+    if not test_result.get("documents"):
+        raise HTTPException(status_code=400, detail="Test query returned no results.")
+
+    now = epoch_now()
+    updated_conn["health"] = {
+        "ok": True,
+        "checked_at": now,
+        "latency_ms": test_result.get("latency_ms", 0),
+        "result_count": len(test_result.get("documents") or []),
+    }
+
+    if idx is not None:
+        connections[idx] = updated_conn
+    else:
+        connections.append(updated_conn)
+    await set_external_connections(db, connections)
+
+    ext_meta = {
+        "connection_id": updated_conn["id"],
+        "source": source,
+        "provider": updated_conn["provider"],
+        "auth_mode": "service_account",
+        "capabilities": {"retrieve": True},
+    }
+    kb.name = clean_name
+    kb.description = body.description.strip()
+    kb.is_external = True
+    kb.external_config = {
+        "connection_id": updated_conn["id"],
+        "provider": updated_conn["provider"],
+        "source": source,
+    }
+    kb.meta = {
+        **(kb.meta or {}),
+        "source": "external",
+        "read_only": True,
+        "external": ext_meta,
+    }
+    if body.access_grants is not None:
+        grants = await validate_sharing_permissions(db, admin, body.access_grants, "knowledge")
+        kb.access_grants = _filter_read_only_grants(grants)
+    kb.updated_at = now
+
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=admin.id,
+        user_email=admin.email,
+        category="admin",
+        module="knowledge",
+        action="knowledge.external.update",
+        summary=f"Updated external knowledge source {kb.name} ({updated_conn['provider']})",
+        target_type="knowledge",
+        target_id=kb.id,
+    )
+    await db.commit()
+
+    return {
+        "id": kb.id,
+        "user_id": kb.user_id,
+        "name": kb.name,
+        "description": kb.description,
+        "vector_db": kb.vector_db,
+        "is_external": True,
+        "external_config": sanitize_kb_external_config(kb.external_config),
+        "external_info": _build_external_info(kb, {updated_conn["id"]: updated_conn}),
+        "meta": kb.meta,
+        "access_grants": normalize_access_grants(kb.access_grants),
+        "write_access": False,
+        "can_manage": True,
+        "file_count": 0,
+        "updated_at": kb.updated_at,
+    }
+
+
+# ── Standard Knowledge Base Endpoints ───────────────────────────────────────
 
 
 @router.get("/")
 async def list_knowledge_bases(
     page: int = 0,
     limit: int = 0,
+    source: Literal["local", "external"] | None = None,
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -136,18 +753,31 @@ async def list_knowledge_bases(
         await db.execute(select(KnowledgeBase).order_by(KnowledgeBase.updated_at.desc()))
     ).scalars().all()
     visible = [kb for kb in rows if has_access(user, kb.user_id, kb.access_grants, user_group_ids, "read")]
+    if source == "external":
+        visible = [kb for kb in visible if _is_external_kb(kb)]
+    elif source == "local":
+        visible = [kb for kb in visible if not _is_external_kb(kb)]
+
     if limit > 0:
         start = max(0, (max(1, page) - 1) * limit)
         visible = visible[start : start + limit]
+
     owner_names = await get_owner_names(db, {kb.user_id for kb in visible})
+    connections = await get_external_connections(db)
+    conn_map = {str(c.get("id")): c for c in connections if c.get("id")}
+
     out = []
     for kb in visible:
-        file_count = (
-            await db.execute(
-                select(func.count(KnowledgeFile.id)).where(KnowledgeFile.knowledge_id == kb.id)
-            )
-        ).scalar_one() or 0
+        is_ext = _is_external_kb(kb)
+        file_count = 0
+        if not is_ext:
+            file_count = (
+                await db.execute(
+                    select(func.count(KnowledgeFile.id)).where(KnowledgeFile.knowledge_id == kb.id)
+                )
+            ).scalar_one() or 0
         grants = normalize_access_grants(kb.access_grants)
+        local_write = has_access(user, kb.user_id, grants, user_group_ids, "write")
         out.append(
             {
                 "id": kb.id,
@@ -159,11 +789,13 @@ async def list_knowledge_bases(
                 "embedding_model": kb.embedding_model,
                 "chunk_size": kb.chunk_size,
                 "chunk_overlap": kb.chunk_overlap,
-                "is_external": kb.is_external,
-                "external_config": kb.external_config or {},
+                "is_external": is_ext,
+                "external_config": sanitize_kb_external_config(kb.external_config),
+                "external_info": _build_external_info(kb, conn_map),
                 "meta": kb.meta or {},
                 "access_grants": grants,
-                "write_access": has_access(user, kb.user_id, grants, user_group_ids, "write"),
+                "write_access": False if is_ext else local_write,
+                "can_manage": (user.role == "admin") if is_ext else local_write,
                 "file_count": file_count,
                 "created_at": kb.created_at,
                 "updated_at": kb.updated_at,
@@ -179,6 +811,12 @@ async def create_knowledge_base(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if body.is_external or (body.meta or {}).get("source") == "external":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN if user.role != "admin" else status.HTTP_400_BAD_REQUEST,
+            detail="External knowledge sources must be created by an administrator via Admin Settings -> Integrations.",
+        )
+
     await require_workspace_permission(db, user, "knowledge")
     grants = await validate_sharing_permissions(db, user, body.access_grants, "knowledge")
     now = epoch_now()
@@ -190,8 +828,8 @@ async def create_knowledge_base(
         embedding_model=body.embedding_model,
         chunk_size=body.chunk_size,
         chunk_overlap=body.chunk_overlap,
-        is_external=body.is_external,
-        external_config=body.external_config,
+        is_external=False,
+        external_config={},
         meta=body.meta,
         access_grants=grants,
         created_at=now,
@@ -217,11 +855,13 @@ async def create_knowledge_base(
         "name": kb.name,
         "description": kb.description,
         "vector_db": kb.vector_db,
-        "is_external": kb.is_external,
-        "external_config": kb.external_config or {},
+        "is_external": False,
+        "external_config": {},
+        "external_info": None,
         "meta": kb.meta or {},
         "access_grants": grants,
         "write_access": True,
+        "can_manage": True,
         "file_count": 0,
     }
 
@@ -234,6 +874,38 @@ async def update_knowledge_base(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    if _is_external_kb(kb):
+        if user.role != "admin":
+            raise HTTPException(status_code=403, detail="Only administrators can modify external knowledge bases.")
+        if (
+            body.meta is not None
+            or body.external_config is not None
+            or body.is_external is not None
+            or body.chunk_size is not None
+            or body.chunk_overlap is not None
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="External knowledge bases are read-only. Update connection settings via Admin Settings.",
+            )
+        if body.name is not None and body.name.strip():
+            kb.name = body.name.strip()
+        if body.description is not None:
+            kb.description = body.description.strip()
+        kb.updated_at = epoch_now()
+        await db.commit()
+        return {
+            "id": kb.id,
+            "name": kb.name,
+            "description": kb.description,
+            "is_external": True,
+            "external_config": sanitize_kb_external_config(kb.external_config),
+            "meta": kb.meta or {},
+            "updated_at": kb.updated_at,
+        }
+
+    if body.is_external:
+        raise HTTPException(status_code=400, detail="Cannot convert a local knowledge base into an external source.")
     if body.name is not None and body.name.strip():
         kb.name = body.name.strip()
     if body.description is not None:
@@ -242,10 +914,6 @@ async def update_knowledge_base(
         kb.chunk_size = max(200, min(4000, body.chunk_size))
     if body.chunk_overlap is not None:
         kb.chunk_overlap = max(0, min(800, body.chunk_overlap))
-    if body.is_external is not None:
-        kb.is_external = body.is_external
-    if body.external_config is not None:
-        kb.external_config = body.external_config
     if body.meta is not None:
         kb.meta = body.meta
     kb.updated_at = epoch_now()
@@ -256,8 +924,8 @@ async def update_knowledge_base(
         "description": kb.description,
         "chunk_size": kb.chunk_size,
         "chunk_overlap": kb.chunk_overlap,
-        "is_external": kb.is_external,
-        "external_config": kb.external_config or {},
+        "is_external": False,
+        "external_config": {},
         "meta": kb.meta or {},
         "updated_at": kb.updated_at,
     }
@@ -271,7 +939,14 @@ async def update_knowledge_access(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
-    kb.access_grants = await validate_sharing_permissions(db, user, body.access_grants, "knowledge")
+    is_ext = _is_external_kb(kb)
+    if is_ext and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can change access for external knowledge bases.")
+
+    grants = await validate_sharing_permissions(db, user, body.access_grants, "knowledge")
+    if is_ext:
+        grants = _filter_read_only_grants(grants)
+    kb.access_grants = grants
     kb.updated_at = epoch_now()
     await db.commit()
     return {"id": kb.id, "access_grants": kb.access_grants}
@@ -284,22 +959,32 @@ async def get_knowledge_detail(
     db: AsyncSession = Depends(get_db),
 ):
     kb, user_group_ids = await _get_kb_with_access(db, kb_id, user, "read")
-    dirs = (
-        await db.execute(
-            select(KnowledgeDirectory)
-            .where(KnowledgeDirectory.knowledge_id == kb_id)
-            .order_by(KnowledgeDirectory.name.asc())
-        )
-    ).scalars().all()
-    links = (
-        await db.execute(
-            select(KnowledgeFile, FileRecord)
-            .join(FileRecord, FileRecord.id == KnowledgeFile.file_id)
-            .where(KnowledgeFile.knowledge_id == kb_id)
-            .order_by(KnowledgeFile.created_at.desc())
-        )
-    ).all()
+    is_ext = _is_external_kb(kb)
 
+    dirs = []
+    links = []
+    conn_map: dict[str, dict[str, Any]] = {}
+    if is_ext:
+        connections = await get_external_connections(db)
+        conn_map = {str(c.get("id")): c for c in connections if c.get("id")}
+    else:
+        dirs = (
+            await db.execute(
+                select(KnowledgeDirectory)
+                .where(KnowledgeDirectory.knowledge_id == kb_id)
+                .order_by(KnowledgeDirectory.name.asc())
+            )
+        ).scalars().all()
+        links = (
+            await db.execute(
+                select(KnowledgeFile, FileRecord)
+                .join(FileRecord, FileRecord.id == KnowledgeFile.file_id)
+                .where(KnowledgeFile.knowledge_id == kb_id)
+                .order_by(KnowledgeFile.created_at.desc())
+            )
+        ).all()
+
+    local_write = has_access(user, kb.user_id, kb.access_grants, user_group_ids, "write")
     return {
         "id": kb.id,
         "name": kb.name,
@@ -308,11 +993,13 @@ async def get_knowledge_detail(
         "embedding_model": kb.embedding_model,
         "chunk_size": kb.chunk_size,
         "chunk_overlap": kb.chunk_overlap,
-        "is_external": kb.is_external,
-        "external_config": kb.external_config or {},
+        "is_external": is_ext,
+        "external_config": sanitize_kb_external_config(kb.external_config),
+        "external_info": _build_external_info(kb, conn_map),
         "meta": kb.meta or {},
         "access_grants": normalize_access_grants(kb.access_grants),
-        "write_access": has_access(user, kb.user_id, kb.access_grants, user_group_ids, "write"),
+        "write_access": False if is_ext else local_write,
+        "can_manage": (user.role == "admin") if is_ext else local_write,
         "directories": [
             {"id": d.id, "parent_id": d.parent_id, "name": d.name, "created_at": d.created_at}
             for d in dirs
@@ -342,7 +1029,8 @@ async def create_directory(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_kb_with_access(db, kb_id, user, "write")
+    kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     d = KnowledgeDirectory(
         knowledge_id=kb_id,
         parent_id=body.parent_id,
@@ -362,7 +1050,8 @@ async def update_directory(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_kb_with_access(db, kb_id, user, "write")
+    kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     d = (
         await db.execute(
             select(KnowledgeDirectory).where(
@@ -387,7 +1076,8 @@ async def delete_directory(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_kb_with_access(db, kb_id, user, "write")
+    kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     d = (
         await db.execute(
             select(KnowledgeDirectory).where(
@@ -410,13 +1100,13 @@ async def add_file_to_knowledge(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     file_rec = (
         await db.execute(select(FileRecord).where(FileRecord.id == body.file_id))
     ).scalar_one_or_none()
     if file_rec is None:
         raise HTTPException(status_code=404, detail="File not found.")
 
-    # Enforce optional max_file_count / max_file_size limits from kb.meta
     kb_meta = kb.meta or {}
     max_count = kb_meta.get("max_file_count")
     if isinstance(max_count, int) and max_count > 0:
@@ -479,6 +1169,7 @@ async def ingest_webpage_to_knowledge(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     raw_url = body.url.strip()
     if "://" not in raw_url:
         raw_url = f"https://{raw_url}"
@@ -552,7 +1243,8 @@ async def get_knowledge_file_content(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_kb_with_access(db, kb_id, user, "read")
+    kb, _ = await _get_kb_with_access(db, kb_id, user, "read")
+    _ensure_not_external(kb)
     row = (
         await db.execute(
             select(KnowledgeFile, FileRecord)
@@ -584,6 +1276,7 @@ async def update_knowledge_file_content(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     row = (
         await db.execute(
             select(KnowledgeFile, FileRecord)
@@ -634,6 +1327,7 @@ async def reset_knowledge_base(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     links = (
         await db.execute(select(KnowledgeFile).where(KnowledgeFile.knowledge_id == kb_id))
     ).scalars().all()
@@ -657,6 +1351,7 @@ async def export_knowledge_base_zip(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "read")
+    _ensure_not_external(kb)
     dirs = (
         await db.execute(select(KnowledgeDirectory).where(KnowledgeDirectory.knowledge_id == kb_id))
     ).scalars().all()
@@ -703,6 +1398,7 @@ async def remove_file_from_knowledge(
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    _ensure_not_external(kb)
     link = (
         await db.execute(
             select(KnowledgeFile).where(
@@ -729,9 +1425,29 @@ async def query_knowledge_base(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_kb_with_access(db, kb_id, user, "read")
-    hits = await search_knowledge_bases(db, [kb_id], body.query, top_k=body.top_k)
-    return {"query": body.query, "results": hits}
+    kb, _ = await _get_kb_with_access(db, kb_id, user, "read")
+    if _is_external_kb(kb):
+        try:
+            res = await retrieve_external_knowledge(
+                db,
+                kb,
+                queries=[body.query.strip()],
+                count=body.top_k,
+                user_id=user.id,
+            )
+            return {
+                "query": body.query,
+                "results": res.get("hits", []),
+                "latency_ms": res.get("latency_ms", 0),
+                "external": True,
+            }
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"External retrieval failed: {exc}") from exc
+
+    hits = await search_knowledge_bases(db, [kb_id], body.query, top_k=body.top_k, user_id=user.id)
+    return {"query": body.query, "results": hits, "external": False}
 
 
 @router.post("/web-search")
@@ -750,10 +1466,38 @@ async def web_search_endpoint(
 @router.delete("/{kb_id}")
 async def delete_knowledge_base(
     kb_id: str,
+    request: Request,
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     kb, _ = await _get_kb_with_access(db, kb_id, user, "write")
+    is_ext = _is_external_kb(kb)
+    if is_ext and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only administrators can delete external knowledge bases.")
+
+    conn_id = extract_kb_external_descriptor(kb).get("connection_id") if is_ext else None
+    kb_name = kb.name
     await db.delete(kb)
+    await db.flush()
+
+    # Clean up orphaned external connection if no remaining KB uses it (matching iBot)
+    if is_ext and conn_id and await _count_kbs_using_connection(db, str(conn_id)) == 0:
+        connections = await get_external_connections(db)
+        remaining = [c for c in connections if c.get("id") != conn_id]
+        if len(remaining) != len(connections):
+            await set_external_connections(db, remaining)
+
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=user.id,
+        user_email=user.email,
+        category="admin" if is_ext else "workspace",
+        module="knowledge",
+        action="knowledge.external.delete" if is_ext else "knowledge.delete",
+        summary=f"Deleted {'external ' if is_ext else ''}knowledge base {kb_name}",
+        target_type="knowledge",
+        target_id=kb_id,
+    )
     await db.commit()
     return {"status": "ok"}

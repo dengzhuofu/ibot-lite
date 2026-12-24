@@ -6,18 +6,17 @@ import {
   ChevronLeft,
   ChevronRight,
   FileStack,
-  FileText,
   Globe,
   Paperclip,
-  Pin,
-  PinOff,
   Plug,
   Plus,
   Search,
   Sparkles,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
+import { FileTypeBadge, stripFileExtension } from '@/components/ui/FileTypeBadge';
 import { useChatStore } from '@/stores/chat';
 import { useUiStore } from '@/stores/ui';
 
@@ -49,6 +48,7 @@ interface MessageInputProps {
   onToggleWebSearch: () => void;
   webEngine: 'tavily' | 'searxng';
   onChangeWebEngine: (engine: 'tavily' | 'searxng') => void;
+  isDraggingFiles?: boolean;
 }
 
 export function MessageInput({
@@ -73,6 +73,7 @@ export function MessageInput({
   onToggleWebSearch,
   webEngine,
   onChangeWebEngine,
+  isDraggingFiles = false,
 }: MessageInputProps) {
   const {
     models,
@@ -85,7 +86,7 @@ export function MessageInput({
     tools,
     mcpServers,
   } = useChatStore();
-  const { temporaryChat, pinnedModelIds, togglePinnedModel, locale, t } = useUiStore();
+  const { temporaryChat, locale, theme, t } = useUiStore();
   const isZh = locale === 'zh-CN';
 
   const [inputMenuOpen, setInputMenuOpen] = useState(false);
@@ -263,14 +264,24 @@ export function MessageInput({
       >
         <div
           id="message-input-container"
-          className={`relative flex w-full flex-col rounded-[1.625rem] border bg-white px-2 pt-2.5 pb-1.5 transition-all dark:bg-gray-850 ${
-            temporaryChat
-              ? 'border-dashed border-gray-300 dark:border-gray-700'
-              : 'border-black/[0.08] dark:border-white/[0.09]'
+          className={`relative flex w-full flex-col rounded-[1.625rem] border px-2 pt-2.5 pb-1.5 transition-all ${
+            isDraggingFiles
+              ? 'border-[#3b82f6] bg-[#dbeafe]/65 ring-4 ring-[#3b82f6]/15 dark:border-[#60a5fa] dark:bg-[#1e3a5f]/50 dark:ring-[#60a5fa]/15'
+              : temporaryChat
+                ? 'border-dashed border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-850'
+                : 'border-black/[0.08] bg-white dark:border-white/[0.09] dark:bg-gray-850'
           }`}
         >
-          {/* Mascot ONLY shown once conversation has messages (!isEmptyStage), matching MessageInput.svelte */}
-          {!isEmptyStage && (
+          {isDraggingFiles && (
+            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[1.625rem] bg-[#dbeafe]/45 backdrop-blur-[1px] dark:bg-[#1e3a5f]/45">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/85 px-3.5 py-1.5 text-[13px] font-medium text-gray-900 shadow-sm ring-1 ring-[#3b82f6]/25 dark:bg-gray-900/85 dark:text-white dark:ring-[#60a5fa]/30">
+                <Upload className="size-4 text-[#2563eb] dark:text-[#60a5fa]" />
+                <span>{isZh ? '松开上传到对话' : 'Drop to upload to chat'}</span>
+              </div>
+            </div>
+          )}
+          {/* Mascot ONLY shown once conversation has messages (!isEmptyStage), hidden in Retro Terminal mode */}
+          {!isEmptyStage && theme !== 'retro-terminal' && (
             <img
               src={mascotHovered ? '/ibot-assistant-hover.gif' : '/ibot-assistant.png'}
               alt="iBot"
@@ -299,14 +310,17 @@ export function MessageInput({
               {attachments.map((f) => (
                 <span
                   key={f.id}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.05] px-2.5 py-0.5 text-xs text-gray-700 dark:bg-white/[0.08] dark:text-gray-200"
+                  title={f.filename}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-black/[0.045] py-1 pr-2 pl-1.5 text-xs text-gray-800 dark:bg-white/[0.08] dark:text-gray-100"
                 >
-                  <FileText className="size-3" />
-                  <span className="max-w-[140px] truncate">{f.filename}</span>
+                  <FileTypeBadge filename={f.filename} />
+                  <span className="max-w-[160px] truncate font-medium">
+                    {stripFileExtension(f.filename)}
+                  </span>
                   <button
                     type="button"
                     onClick={() => onRemoveAttachment(f.id)}
-                    className="opacity-60 hover:opacity-100"
+                    className="ml-0.5 rounded p-0.5 text-gray-400 transition hover:bg-black/[0.06] hover:text-gray-700 dark:hover:bg-white/[0.1] dark:hover:text-white"
                   >
                     <X className="size-3" />
                   </button>
@@ -386,6 +400,13 @@ export function MessageInput({
               setSlashPickerOpen(val === '/');
               setKbPickerOpen(val.endsWith('#'));
               setAtPickerOpen(val.endsWith('@'));
+            }}
+            onPaste={(e) => {
+              const files = e.clipboardData?.files;
+              if (files && files.length > 0) {
+                e.preventDefault();
+                onUploadFiles(files);
+              }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -729,7 +750,7 @@ export function MessageInput({
                     type="button"
                     onClick={onToggleWebSearch}
                     title={`${t('chat.webSearch')} (${webEngine === 'tavily' ? 'Tavily' : 'SearXNG'})`}
-                    className="flex items-center gap-1 rounded-full border border-sky-200/40 bg-sky-50 px-2 py-1 text-xs text-sky-500 transition hover:bg-sky-100 dark:border-sky-500/20 dark:bg-sky-400/10 dark:text-sky-300"
+                    className="flex items-center gap-1 rounded-full bg-sky-50 px-2 py-1 text-xs text-sky-600 transition hover:bg-sky-100 dark:bg-sky-400/15 dark:text-sky-300"
                   >
                     <Globe className="size-3.5" strokeWidth={1.75} />
                     <span className="hidden text-[11px] sm:inline">
@@ -822,7 +843,6 @@ export function MessageInput({
                         filteredModels.map((m) => {
                           const grp = modelGroups.find((g) => g.id === m.group_id);
                           const isSel = m.id === selectedModelId;
-                          const isPinned = pinnedModelIds.includes(m.id);
                           return (
                             <div
                               key={m.id}
@@ -844,19 +864,6 @@ export function MessageInput({
                                 <div className="truncate text-[10px] text-gray-400">
                                   {grp ? grp.name : m.id}
                                 </div>
-                              </button>
-                              <button
-                                type="button"
-                                title={isPinned ? t('nav.unpinSidebar') : t('nav.pinSidebar')}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  togglePinnedModel(m.id);
-                                }}
-                                className={`rounded-md p-1 text-gray-400 transition hover:text-gray-800 dark:hover:text-white ${
-                                  isPinned ? 'opacity-100 text-[#0e385f] dark:text-[#84bdf0]' : 'opacity-0 group-hover:opacity-100'
-                                }`}
-                              >
-                                {isPinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
                               </button>
                               {isSel && (
                                 <Check className="size-3.5 shrink-0 text-[#0e385f] dark:text-[#84bdf0]" />

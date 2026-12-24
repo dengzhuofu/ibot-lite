@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import json
+import logging
 import re
 import time
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,17 +27,150 @@ from app.models.auth import SystemConfig, User
 from app.models.base import epoch_now
 from app.models.chat import Chat, ChatMessage, Folder, SharedChat
 from app.models.extensions import McpServer, ToolRecord
+from app.models.knowledge import FileRecord
 from app.services.chat_engine import (
     build_enriched_system_prompt,
     compact_conversation_messages,
     complete_once,
+    generate_conversation_title,
     resolve_upstream_target,
     stream_openai_completion,
 )
 from app.services.mcp_client import invoke_mcp_tool
 from app.services.python_runner import execute_python_tool
+from app.services.tool_approval import (
+    ApprovalAction,
+    create_tool_approval,
+    release_tool_approval,
+    resolve_tool_approval,
+)
+from app.services.tool_sdk import FileStore, bind_tool_emitter
+from app.services.usage_metering import record_model_usage_log
 
 router = APIRouter()
+log = logging.getLogger(__name__)
+
+_GENERIC_GREETING_TITLES = {
+    "",
+    "new chat",
+    "新对话",
+    "untitled chat",
+    "hi",
+    "hello",
+    "hey",
+    "你好",
+    "您好",
+    "在吗",
+    "继续",
+    "测试",
+    "test",
+    "日常问候",
+    "简单问候",
+    "问候",
+    "打招呼",
+    "友好问候",
+    "对话开场",
+    "开场问候",
+    "casual greeting",
+    "greeting",
+    "friendly greeting",
+}
+
+
+def _should_auto_generate_title(
+    current_title: str,
+    is_new_chat: bool,
+    raw_msg_records: list[tuple[str, str, list[Any]]],
+) -> bool:
+    """Decide whether to auto-generate/refine a chat's title without overwriting manual renames."""
+    if is_new_chat:
+        return True
+
+    norm_title = (current_title or "").strip()
+    norm_lower = norm_title.lower()
+    if norm_lower in ("", "new chat", "新对话", "untitled chat"):
+        return True
+
+    user_records = [r for r in raw_msg_records if r[0] == "user"]
+    # Allow upgrading title on turn 2 if turn 1 was unsummarized (raw prompt/filename) or a pure greeting
+    if len(user_records) == 2:
+        if norm_lower in _GENERIC_GREETING_TITLES or norm_lower.startswith("casual greeting"):
+            return True
+        first_content, first_atts = user_records[0][1], user_records[0][2]
+        first_lines = (first_content or "").strip().splitlines()
+        raw_fallback = first_lines[0][:60].strip() if first_lines else ""
+        if raw_fallback and norm_title == raw_fallback:
+            return True
+        for att in first_atts or []:
+            if isinstance(att, dict):
+                cand = str(att.get("filename") or att.get("name") or "").strip()[:60]
+                if cand and norm_title == cand:
+                    return True
+    return False
+
+
+def _fmt_file_size(size_bytes: int | None) -> str:
+    n = int(size_bytes or 0)
+    if n <= 0:
+        return ""
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / (1024 * 1024):.2f} MB"
+
+
+def _inspect_file_brief(
+    frec: FileRecord | None,
+    fname: str,
+    size_b: int,
+    ctype: str,
+) -> str:
+    """Fast, non-blocking metadata inspection for live status display (Excel sheets, ZIP count, extracted chars)."""
+    parts: list[str] = []
+    sz = _fmt_file_size(size_b)
+    if sz:
+        parts.append(sz)
+
+    ext = Path(fname or "").suffix.lower()
+    local_path = FileStore.resolve_path(frec) if frec is not None else ""
+
+    if ext in (".xlsx", ".xlsm") and local_path and Path(local_path).is_file():
+        try:
+            with zipfile.ZipFile(local_path, "r") as zf:
+                if "xl/workbook.xml" in zf.namelist():
+                    root = ET.fromstring(zf.read("xl/workbook.xml"))
+                    sheets = [
+                        el.attrib.get("name", "")
+                        for el in root.iter()
+                        if el.tag.endswith("}sheet") or el.tag == "sheet"
+                    ]
+                    sheets = [s for s in sheets if s]
+                    if sheets:
+                        preview = "、".join(sheets[:3])
+                        tail = " 等" if len(sheets) > 3 else ""
+                        parts.append(f"{len(sheets)} 个工作表：{preview}{tail}")
+        except Exception:
+            pass
+    elif ext in (".zip", ".skill") and local_path and Path(local_path).is_file():
+        try:
+            with zipfile.ZipFile(local_path, "r") as zf:
+                entries = [
+                    info.filename
+                    for info in zf.infolist()
+                    if not info.is_dir() and not info.filename.startswith("__MACOSX/")
+                ]
+                if entries:
+                    parts.append(f"含 {len(entries)} 个文件")
+        except Exception:
+            pass
+    elif frec is not None and frec.extracted_text and frec.extracted_text.strip():
+        char_len = len(frec.extracted_text.strip())
+        parts.append(f"提取 {char_len:,} 字符")
+    elif ctype.startswith("image/") or ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"):
+        parts.append("图片")
+
+    return "，".join(parts)
 
 
 class FolderPayload(BaseModel):
@@ -65,7 +204,7 @@ class ChatUpdatePayload(BaseModel):
 class CompletionRequest(BaseModel):
     chat_id: str | None = None
     model_id: str = "default"
-    prompt: str = Field(min_length=1)
+    prompt: str = ""
     parent_id: str | None = None
     temporary: bool = False
     web_search: bool = False
@@ -76,7 +215,7 @@ class CompletionRequest(BaseModel):
     mcp_server_ids: list[str] = Field(default_factory=list)
     attachments: list[dict[str, Any]] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
-    history_messages: list[dict[str, str]] = Field(default_factory=list)
+    history_messages: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class FeedbackPayload(BaseModel):
@@ -109,6 +248,7 @@ def _serialize_msg(m: ChatMessage) -> dict:
         "model_id": m.model_id,
         "attachments": m.attachments or [],
         "tool_calls": m.tool_calls or [],
+        "status_history": m.status_history or [],
         "sources": m.sources or [],
         "usage": m.usage or {},
         "feedback": m.feedback,
@@ -209,6 +349,37 @@ async def delete_folder(
 # ---------------------------------------------------------------------------
 # Chats CRUD, Search & Share
 # ---------------------------------------------------------------------------
+
+
+class ToolApprovalResolvePayload(BaseModel):
+    action: ApprovalAction
+
+
+@router.post("/tool-approvals/{approval_id}")
+async def resolve_chat_tool_approval(
+    approval_id: str,
+    body: ToolApprovalResolvePayload,
+    user: User = Depends(get_verified_user),
+):
+    pending, err = resolve_tool_approval(approval_id, user_id=user.id, action=body.action)
+    if err == "not_found":
+        raise HTTPException(status_code=404, detail="Pending tool approval not found or expired.")
+    if err == "forbidden":
+        raise HTTPException(status_code=403, detail="Not authorized to resolve this tool approval.")
+    if err == "already_resolved":
+        raise HTTPException(status_code=409, detail="Tool approval has already been resolved.")
+    log.info(
+        "tool_approval_resolved approval_id=%s tool=%s user_id=%s action=%s",
+        approval_id,
+        pending.tool_name if pending else "",
+        user.id,
+        body.action,
+    )
+    return {
+        "status": "ok",
+        "approval_id": approval_id,
+        "action": body.action,
+    }
 
 
 @router.get("/")
@@ -448,6 +619,78 @@ async def get_shared_chat(share_id: str, db: AsyncSession = Depends(get_db)):
     }
 
 
+@router.post("/regenerate-titles")
+async def regenerate_all_chat_titles(
+    limit: int = Query(default=40, ge=1, le=100),
+    user: User = Depends(get_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Batch-generate concise inductive titles for the user's non-archived conversations."""
+    chats = (
+        await db.execute(
+            select(Chat)
+            .where(Chat.user_id == user.id, Chat.archived.is_(False))
+            .order_by(desc(Chat.updated_at))
+            .limit(limit)
+        )
+    ).scalars().all()
+    if not chats:
+        return {"updated": 0, "chats": []}
+
+    chat_ids = [c.id for c in chats]
+    all_msgs = (
+        await db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.chat_id.in_(chat_ids))
+            .order_by(ChatMessage.created_at.asc())
+        )
+    ).scalars().all()
+    msgs_by_chat: dict[str, list[dict[str, Any]]] = {}
+    for m in all_msgs:
+        msgs_by_chat.setdefault(m.chat_id, []).append(
+            {
+                "role": m.role,
+                "content": m.content or "",
+                "attachments": list(m.attachments or []),
+            }
+        )
+
+    sem = asyncio.Semaphore(4)
+
+    async def _summarize_one(c_id: str, model_id: str, title_msgs: list[dict[str, Any]]) -> tuple[str, str | None]:
+        if not title_msgs:
+            return c_id, None
+        async with sem:
+            async with AsyncSessionLocal() as worker_db:
+                new_title = await generate_conversation_title(
+                    worker_db,
+                    model_id or "default",
+                    title_msgs,
+                    respect_setting=False,
+                )
+                return c_id, new_title
+
+    results = await asyncio.gather(
+        *[_summarize_one(c.id, c.model_id or "default", msgs_by_chat.get(c.id, [])) for c in chats],
+        return_exceptions=True,
+    )
+
+    chat_map = {c.id: c for c in chats}
+    updated_chats: list[dict[str, Any]] = []
+    for res in results:
+        if isinstance(res, Exception):
+            continue
+        c_id, new_title = res
+        c_obj = chat_map.get(c_id)
+        if c_obj is not None and new_title and new_title != c_obj.title:
+            c_obj.title = new_title
+            updated_chats.append(_serialize_chat(c_obj))
+
+    if updated_chats:
+        await db.commit()
+    return {"updated": len(updated_chats), "chats": updated_chats}
+
+
 @router.get("/{chat_id}")
 async def get_chat_detail(
     chat_id: str,
@@ -501,6 +744,52 @@ async def update_chat(
     return _serialize_chat(chat)
 
 
+@router.post("/{chat_id}/generate-title")
+async def generate_single_chat_title(
+    chat_id: str,
+    user: User = Depends(get_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Generate and persist a concise inductive summary title for a single chat."""
+    chat = (
+        await db.execute(select(Chat).where(Chat.id == chat_id, Chat.user_id == user.id))
+    ).scalar_one_or_none()
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    msgs = (
+        await db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.chat_id == chat_id)
+            .order_by(ChatMessage.created_at.asc())
+        )
+    ).scalars().all()
+    if not msgs:
+        return _serialize_chat(chat)
+
+    title_msgs = [
+        {
+            "role": m.role,
+            "content": m.content or "",
+            "attachments": list(m.attachments or []),
+        }
+        for m in msgs
+    ]
+    new_title = await generate_conversation_title(
+        db,
+        chat.model_id or "default",
+        title_msgs,
+        respect_setting=False,
+    )
+    if not new_title:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to generate title from upstream model.",
+        )
+    chat.title = new_title
+    await db.commit()
+    return _serialize_chat(chat)
+
+
 @router.post("/{chat_id}/clone", status_code=status.HTTP_201_CREATED)
 async def clone_chat(
     chat_id: str,
@@ -548,6 +837,7 @@ async def clone_chat(
                 model_id=m.model_id,
                 attachments=list(m.attachments or []),
                 tool_calls=list(m.tool_calls or []),
+                status_history=list(m.status_history or []),
                 sources=list(m.sources or []),
                 usage=dict(m.usage or {}),
                 done=m.done,
@@ -643,6 +933,21 @@ async def stream_chat_completion(
     user: User = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if not body.prompt.strip() and not body.attachments:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Prompt text or at least one attachment is required.",
+        )
+
+    first_att_name = ""
+    for att in body.attachments or []:
+        if isinstance(att, dict):
+            cand = str(att.get("filename") or att.get("name") or "").strip()
+            if cand:
+                first_att_name = cand
+                break
+    effective_query = body.prompt.strip() or (f"Process uploaded file: {first_att_name}" if first_att_name else "Uploaded file")
+
     now = epoch_now()
     chat: Chat | None = None
     is_new_chat = False
@@ -656,7 +961,8 @@ async def stream_chat_completion(
             ).scalar_one_or_none()
         if chat is None:
             is_new_chat = True
-            title = body.prompt.strip().splitlines()[0][:60] or "New Chat"
+            prompt_lines = body.prompt.strip().splitlines()
+            title = (prompt_lines[0][:60] if prompt_lines else (first_att_name[:60] or "New Chat"))
             chat = Chat(
                 user_id=user.id,
                 title=title,
@@ -695,8 +1001,12 @@ async def stream_chat_completion(
         db.add(assistant_msg)
         await db.commit()
 
-    # Build conversation history
+    # Build conversation history & collect attached files for LLM context and Python tool __files__
     conv_messages: list[dict[str, Any]] = []
+    chat_files: list[dict[str, Any]] = []
+    seen_file_ids: set[str] = set()
+    raw_msg_records: list[tuple[str, str, list[Any]]] = []
+
     if chat is not None:
         all_msgs = (
             await db.execute(
@@ -716,81 +1026,204 @@ async def stream_chat_completion(
             cursor = by_id[cursor].parent_id
         chain.reverse()
         for m in chain:
-            conv_messages.append({"role": m.role, "content": m.content})
+            raw_msg_records.append((m.role, m.content or "", list(m.attachments or [])))
     else:
         for hm in body.history_messages:
-            conv_messages.append({"role": hm.get("role", "user"), "content": hm.get("content", "")})
-        conv_messages.append({"role": "user", "content": body.prompt})
+            raw_msg_records.append(
+                (hm.get("role", "user"), hm.get("content", ""), list(hm.get("attachments") or []))
+            )
+        raw_msg_records.append(("user", body.prompt, list(body.attachments or [])))
+
+    # Batch-load FileRecords for all attachment IDs in conversation
+    all_att_ids: list[str] = []
+    for _role, _content, att_list in raw_msg_records:
+        for att in att_list:
+            if isinstance(att, dict):
+                fid = str(att.get("id") or att.get("file_id") or "").strip()
+                if fid and fid not in all_att_ids:
+                    all_att_ids.append(fid)
+    for att in body.attachments or []:
+        if isinstance(att, dict):
+            fid = str(att.get("id") or att.get("file_id") or "").strip()
+            if fid and fid not in all_att_ids:
+                all_att_ids.append(fid)
+
+    file_rec_map: dict[str, FileRecord] = {}
+    if all_att_ids:
+        f_rows = (
+            await db.execute(select(FileRecord).where(FileRecord.id.in_(all_att_ids)))
+        ).scalars().all()
+        file_rec_map = {fr.id: fr for fr in f_rows}
+
+    def _normalize_attachment(att: dict[str, Any]) -> dict[str, Any]:
+        fid = str(att.get("id") or att.get("file_id") or "").strip()
+        frec = file_rec_map.get(fid) if fid else None
+        fname = str(
+            (frec.filename if frec else None)
+            or att.get("filename")
+            or att.get("name")
+            or "file"
+        )
+        ctype = str(
+            (frec.content_type if frec else None)
+            or att.get("content_type")
+            or "application/octet-stream"
+        )
+        size_b = int((frec.size_bytes if frec else None) or att.get("size_bytes") or att.get("size") or 0)
+        return {
+            **att,
+            "id": fid,
+            "file_id": fid,
+            "name": fname,
+            "filename": fname,
+            "content_type": ctype,
+            "size": size_b,
+            "size_bytes": size_b,
+            "url": f"/api/v1/files/{fid}/download" if fid else str(att.get("url") or ""),
+        }
+
+    def _collect_attachments(att_list: list[Any] | None) -> None:
+        for att in att_list or []:
+            if not isinstance(att, dict):
+                continue
+            norm = _normalize_attachment(att)
+            fid = norm.get("id") or ""
+            if fid and fid in seen_file_ids:
+                continue
+            if fid:
+                seen_file_ids.add(fid)
+            chat_files.append(norm)
+
+    _RASTER_IMAGE_MIMES = {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+    _RASTER_IMAGE_EXT_TO_MIME = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }
+
+    def _resolve_image_data_url(frec: FileRecord | None, fname: str, ctype: str) -> str | None:
+        if frec is None or not frec.storage_path:
+            return None
+        mime = (ctype or "").split(";")[0].strip().lower()
+        if mime not in _RASTER_IMAGE_MIMES:
+            ext = Path(fname).suffix.lower()
+            mime = _RASTER_IMAGE_EXT_TO_MIME.get(ext, "")
+        if not mime:
+            return None
+        if mime == "image/jpg":
+            mime = "image/jpeg"
+        try:
+            p = Path(frec.storage_path)
+            if not p.is_file() or p.stat().st_size > 20 * 1024 * 1024:
+                return None
+            b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+            return f"data:{mime};base64,{b64}"
+        except Exception:
+            return None
+
+    # Build conv_messages with explicit attachment metadata so the LLM sees real file_ids & filenames
+    for role, content, att_list in raw_msg_records:
+        msg_text = content
+        image_parts: list[dict[str, Any]] = []
+        if role == "user" and att_list:
+            att_lines: list[str] = []
+            for att in att_list:
+                if not isinstance(att, dict):
+                    continue
+                norm = _normalize_attachment(att)
+                fid = norm["id"]
+                fname = norm["filename"]
+                ctype = norm["content_type"]
+                size_b = norm["size_bytes"]
+                line = f"- {fname} (file_id: {fid}, type: {ctype}, size: {size_b} bytes)"
+                frec = file_rec_map.get(fid) if fid else None
+                img_data_url = _resolve_image_data_url(frec, fname, ctype)
+                if img_data_url:
+                    image_parts.append({"type": "image_url", "image_url": {"url": img_data_url}})
+                elif frec and frec.extracted_text and not fname.lower().endswith((".xlsx", ".xlsm", ".xls")):
+                    snippet = frec.extracted_text.strip()[:4000]
+                    if snippet:
+                        line += f"\n  Extracted text:\n{snippet}"
+                att_lines.append(line)
+            if att_lines:
+                att_block = "[Attached Files]\n" + "\n".join(att_lines)
+                msg_text = f"{att_block}\n\n{msg_text}" if msg_text.strip() else att_block
+        if image_parts:
+            conv_messages.append(
+                {
+                    "role": role,
+                    "content": [{"type": "text", "text": msg_text}, *image_parts],
+                }
+            )
+        else:
+            conv_messages.append({"role": role, "content": msg_text})
+
+    # Collect __files__ in chronological order (most recent last, matching tool reversed() lookup)
+    for _role, _content, att_list in raw_msg_records:
+        _collect_attachments(att_list)
+    _collect_attachments(body.attachments)
+
+    # Identify files attached directly in this turn for live file-read status display
+    current_turn_files: list[dict[str, Any]] = []
+    current_turn_file_ids: set[str] = set()
+    for att in body.attachments or []:
+        if not isinstance(att, dict):
+            continue
+        norm = _normalize_attachment(att)
+        fid = norm.get("id") or ""
+        if fid and fid in current_turn_file_ids:
+            continue
+        if fid:
+            current_turn_file_ids.add(fid)
+        current_turn_files.append(norm)
 
     custom_model, conn, upstream_model = await resolve_upstream_target(db, body.model_id)
-    sources: list[dict[str, Any]] = []
-    rag_context = ""
-    web_context = ""
+    raw_kb_ids = list(dict.fromkeys((custom_model.knowledge_ids if custom_model else []) + body.knowledge_ids))
+    user_group_ids = await get_user_group_ids(db, user.id)
+    kb_ids: list[str] = []
+    if raw_kb_ids:
+        from app.models.knowledge import KnowledgeBase
 
-    # Optional RAG retrieval across attached knowledge bases
-    kb_ids = list(dict.fromkeys((custom_model.knowledge_ids if custom_model else []) + body.knowledge_ids))
-    if kb_ids:
-        try:
-            from app.retrieval.service import search_knowledge_bases
-
-            hits = await search_knowledge_bases(db, kb_ids, body.prompt)
-            if hits:
-                rag_lines = []
-                for idx, h in enumerate(hits, start=1):
-                    sources.append(
-                        {
-                            "type": "knowledge",
-                            "index": idx,
-                            "title": h.get("filename") or h.get("knowledge_name") or f"Doc #{idx}",
-                            "snippet": h["content"][:220],
-                            "score": round(float(h.get("score", 0.0)), 4),
-                        }
-                    )
-                    rag_lines.append(f"[{idx}] ({h.get('filename', 'doc')}): {h['content']}")
-                rag_context = "\n\n".join(rag_lines)
-        except Exception:
-            pass
-
-    # Optional Web Search via Tavily or SearXNG
-    if body.web_search:
-        try:
-            from app.retrieval.web_search.service import run_web_search
-
-            web_hits = await run_web_search(db, body.prompt, engine_override=body.web_search_engine)
-            if web_hits:
-                web_lines = []
-                for idx, item in enumerate(web_hits, start=1):
-                    sources.append(
-                        {
-                            "type": "web",
-                            "index": idx,
-                            "title": item.get("title") or item.get("url"),
-                            "url": item.get("url"),
-                            "snippet": (item.get("snippet") or "")[:220],
-                        }
-                    )
-                    web_lines.append(f"[W{idx}] {item.get('title')} ({item.get('url')}): {item.get('snippet')}")
-                web_context = "\n\n".join(web_lines)
-        except Exception:
-            pass
-
-    sys_prompt = await build_enriched_system_prompt(
-        db,
-        user=user,
-        custom_model=custom_model,
-        skill_ids=body.skill_ids,
-        rag_context=rag_context,
-        web_context=web_context,
-        user_query=body.prompt,
+        kb_rows = (
+            await db.execute(select(KnowledgeBase).where(KnowledgeBase.id.in_(raw_kb_ids)))
+        ).scalars().all()
+        kb_by_id = {k.id: k for k in kb_rows}
+        for kid in raw_kb_ids:
+            kb_obj = kb_by_id.get(kid)
+            if kb_obj and has_access(user, kb_obj.user_id, kb_obj.access_grants, user_group_ids, "read"):
+                kb_ids.append(kid)
+    # Pre-read scalar attributes so custom_model / user never trigger lazy loads inside event_stream
+    _ = (
+        custom_model.system_prompt if custom_model else None,
+        list(custom_model.skill_ids or []) if custom_model else [],
+        dict(user.settings or {}),
     )
-    if sys_prompt:
-        conv_messages = [{"role": "system", "content": sys_prompt}] + conv_messages
-
-    conv_messages, was_compacted = compact_conversation_messages(conv_messages)
     merged_params = {**(custom_model.params if custom_model else {}), **body.params}
+    meter_model_id = (
+        custom_model.id
+        if custom_model is not None
+        else (body.model_id if body.model_id and body.model_id.lower() != "default" else upstream_model)
+    )
+    meter_base_model_id = custom_model.base_model_id if custom_model is not None else None
+    meter_source = "temporary" if body.temporary else "chat"
     chat_id_out = chat.id if chat else None
     chat_title_out = chat.title if chat else "Temporary Chat"
     user_id_str = user.id
+    tool_user_ctx = {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "role": user.role,
+    }
+
+    # Read global tool approval policy once before entering stream
+    iface_cfg_row = (
+        await db.execute(select(SystemConfig).where(SystemConfig.key == "interface_settings"))
+    ).scalar_one_or_none()
+    iface_cfg = iface_cfg_row.value if iface_cfg_row and isinstance(iface_cfg_row.value, dict) else {}
+    global_tool_approval_enabled = bool(iface_cfg.get("enable_tool_permissions", False))
 
     # Resolve accessible Workspace Python Tools & MCP Servers
     merged_tool_ids = list(
@@ -803,7 +1236,6 @@ async def stream_chat_completion(
     tool_dispatch: dict[str, dict[str, Any]] = {}
 
     if merged_tool_ids or merged_mcp_ids:
-        user_group_ids = await get_user_group_ids(db, user.id)
         if merged_tool_ids:
             tool_rows = (
                 await db.execute(
@@ -822,6 +1254,7 @@ async def stream_chat_completion(
                         continue
                     safe_fn = re.sub(r"[^a-zA-Z0-9_-]", "_", f"tool_{tr.id[:6]}_{method_name}")[:64]
                     param_names = [str(p) for p in (spec.get("parameters") or [])]
+                    required_names = [str(p) for p in (spec.get("required") or []) if p in param_names]
                     props = {p: {"type": "string"} for p in param_names}
                     openai_tools.append(
                         {
@@ -832,7 +1265,7 @@ async def stream_chat_completion(
                                 "parameters": {
                                     "type": "object",
                                     "properties": props,
-                                    "required": param_names,
+                                    "required": required_names,
                                 },
                             },
                         }
@@ -843,6 +1276,7 @@ async def stream_chat_completion(
                         "method": method_name,
                         "valves": tr.valves or {},
                         "label": f"{tr.name}.{method_name}",
+                        "require_approval": False,
                     }
 
         if merged_mcp_ids:
@@ -881,9 +1315,11 @@ async def stream_chat_completion(
                         "kind": "mcp",
                         "url": srv.url,
                         "tool_name": t_name,
+                        "server_name": srv.name,
                         "auth_token": token_str,
                         "headers": extra_headers,
                         "label": f"{srv.name}:{t_name}",
+                        "require_approval": bool(srv.require_approval),
                     }
 
     def _est_tokens(text_val: str) -> int:
@@ -891,12 +1327,6 @@ async def stream_chat_completion(
             return 0
         return max(1, int(len(text_val) / 3.2))
 
-    system_tokens_est = sum(
-        _est_tokens(str(m.get("content", ""))) for m in conv_messages if m.get("role") == "system"
-    )
-    messages_tokens_est = sum(
-        _est_tokens(str(m.get("content", ""))) for m in conv_messages if m.get("role") != "system"
-    )
     tools_tokens_est = (
         _est_tokens(json.dumps(openai_tools, ensure_ascii=False)) if openai_tools else 0
     )
@@ -948,6 +1378,23 @@ async def stream_chat_completion(
         def sse(data: dict) -> str:
             return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        recorded_tool_calls: list[dict[str, Any]] = []
+        status_history: list[dict[str, Any]] = []
+        generated_attachments: list[dict[str, Any]] = []
+        sources: list[dict[str, Any]] = []
+
+        def _upsert_status(st: dict[str, Any]) -> dict[str, Any]:
+            sid = st.get("id")
+            if sid:
+                for i, existing in enumerate(status_history):
+                    if existing.get("id") == sid:
+                        status_history[i] = st
+                        return st
+            status_history.append(st)
+            return st
+
         yield sse(
             {
                 "type": "meta",
@@ -955,15 +1402,245 @@ async def stream_chat_completion(
                 "title": chat_title_out,
                 "user_message_id": user_msg_id,
                 "assistant_message_id": assistant_msg_id,
-                "compacted": was_compacted,
-                "sources": sources,
+                "compacted": False,
+                "sources": [],
             }
         )
 
-        content_parts: list[str] = []
-        reasoning_parts: list[str] = []
-        recorded_tool_calls: list[dict[str, Any]] = []
-        working_messages = list(conv_messages)
+        # 1. Live file reading & lightweight structure/content inspection
+        for f_idx, f_item in enumerate(current_turn_files[:6]):
+            fid = str(f_item.get("id") or f"idx_{f_idx}")
+            fname = str(f_item.get("filename") or f_item.get("name") or "file")
+            size_b = int(f_item.get("size_bytes") or f_item.get("size") or 0)
+            ctype = str(f_item.get("content_type") or "")
+            st_id = f"file_read_{fid}"
+            yield sse(
+                {
+                    "type": "status",
+                    "status": _upsert_status(
+                        {
+                            "id": st_id,
+                            "action": "file_read",
+                            "description": f"正在读取并分析文件：{fname}...",
+                            "file_id": fid if fid in file_rec_map else None,
+                            "filename": fname,
+                            "done": False,
+                            "timestamp": epoch_now(),
+                        }
+                    ),
+                }
+            )
+            frec = file_rec_map.get(fid)
+            brief = await asyncio.to_thread(_inspect_file_brief, frec, fname, size_b, ctype)
+            done_desc = f"已读取并分析文件：{fname}（{brief}）" if brief else f"已读取文件：{fname}"
+            yield sse(
+                {
+                    "type": "status",
+                    "status": _upsert_status(
+                        {
+                            "id": st_id,
+                            "action": "file_read",
+                            "description": done_desc,
+                            "file_id": fid if fid in file_rec_map else None,
+                            "filename": fname,
+                            "detail": brief or None,
+                            "done": True,
+                            "timestamp": epoch_now(),
+                        }
+                    ),
+                }
+            )
+        if len(current_turn_files) > 6:
+            extra_n = len(current_turn_files) - 6
+            yield sse(
+                {
+                    "type": "status",
+                    "status": _upsert_status(
+                        {
+                            "id": "file_read_more",
+                            "action": "file_read",
+                            "description": f"已读取其余 {extra_n} 个附件文件",
+                            "done": True,
+                            "timestamp": epoch_now(),
+                        }
+                    ),
+                }
+            )
+
+        rag_context = ""
+        web_context = ""
+        async with AsyncSessionLocal() as prep_db:
+            # 2. Live Knowledge Base RAG retrieval
+            if kb_ids:
+                yield sse(
+                    {
+                        "type": "status",
+                        "status": _upsert_status(
+                            {
+                                "id": "kb_search",
+                                "action": "knowledge_search",
+                                "description": f"正在检索知识库（{len(kb_ids)} 个）...",
+                                "done": False,
+                                "timestamp": epoch_now(),
+                            }
+                        ),
+                    }
+                )
+                kb_hit_count = 0
+                try:
+                    from app.retrieval.service import search_knowledge_bases
+
+                    hits = await search_knowledge_bases(
+                        prep_db, kb_ids, effective_query, user_id=user_id_str
+                    )
+                    kb_hit_count = len(hits or [])
+                    if hits:
+                        rag_lines = []
+                        for idx, h in enumerate(hits, start=1):
+                            src_entry: dict[str, Any] = {
+                                "type": "knowledge",
+                                "index": idx,
+                                "title": h.get("filename") or h.get("knowledge_name") or f"Doc #{idx}",
+                                "snippet": h["content"][:220],
+                                "score": round(float(h.get("score", 0.0)), 4),
+                            }
+                            if h.get("url"):
+                                src_entry["url"] = h["url"]
+                            if h.get("page") is not None:
+                                src_entry["page"] = h["page"]
+                            if h.get("external"):
+                                src_entry["external"] = True
+                                if h.get("provider"):
+                                    src_entry["provider"] = h["provider"]
+                                if h.get("knowledge_name"):
+                                    src_entry["knowledge_name"] = h["knowledge_name"]
+                            sources.append(src_entry)
+                            src_label = h.get("filename") or h.get("knowledge_name") or "doc"
+                            if h.get("page") is not None:
+                                src_label = f"{src_label} p.{h['page']}"
+                            rag_lines.append(f"[{idx}] ({src_label}): {h['content']}")
+                        rag_context = "\n\n".join(rag_lines)
+                except Exception:
+                    pass
+                yield sse(
+                    {
+                        "type": "status",
+                        "status": _upsert_status(
+                            {
+                                "id": "kb_search",
+                                "action": "knowledge_search",
+                                "description": (
+                                    f"知识库检索完成，命中 {kb_hit_count} 条相关片段"
+                                    if kb_hit_count > 0
+                                    else "知识库检索完成，未命中直接相关片段"
+                                ),
+                                "done": True,
+                                "timestamp": epoch_now(),
+                            }
+                        ),
+                    }
+                )
+
+            # 3. Live Web Search
+            if body.web_search:
+                yield sse(
+                    {
+                        "type": "status",
+                        "status": _upsert_status(
+                            {
+                                "id": "web_search",
+                                "action": "web_search",
+                                "description": "正在联网搜索相关资料...",
+                                "done": False,
+                                "timestamp": epoch_now(),
+                            }
+                        ),
+                    }
+                )
+                web_hit_count = 0
+                try:
+                    from app.retrieval.web_search.service import run_web_search
+
+                    web_hits = await run_web_search(
+                        prep_db, effective_query, engine_override=body.web_search_engine
+                    )
+                    web_hit_count = len(web_hits or [])
+                    if web_hits:
+                        web_lines = []
+                        for idx, item in enumerate(web_hits, start=1):
+                            sources.append(
+                                {
+                                    "type": "web",
+                                    "index": idx,
+                                    "title": item.get("title") or item.get("url"),
+                                    "url": item.get("url"),
+                                    "snippet": (item.get("snippet") or "")[:220],
+                                }
+                            )
+                            web_lines.append(
+                                f"[W{idx}] {item.get('title')} ({item.get('url')}): {item.get('snippet')}"
+                            )
+                        web_context = "\n\n".join(web_lines)
+                except Exception:
+                    pass
+                yield sse(
+                    {
+                        "type": "status",
+                        "status": _upsert_status(
+                            {
+                                "id": "web_search",
+                                "action": "web_search",
+                                "description": (
+                                    f"联网搜索完成，获取 {web_hit_count} 条参考来源"
+                                    if web_hit_count > 0
+                                    else "联网搜索完成，未找到相关网页"
+                                ),
+                                "done": True,
+                                "timestamp": epoch_now(),
+                            }
+                        ),
+                    }
+                )
+
+            if sources:
+                yield sse({"type": "sources", "sources": sources})
+
+            sys_prompt = await build_enriched_system_prompt(
+                prep_db,
+                user=user,
+                custom_model=custom_model,
+                skill_ids=body.skill_ids,
+                rag_context=rag_context,
+                web_context=web_context,
+                user_query=effective_query,
+            )
+
+        prepared_messages = (
+            [{"role": "system", "content": sys_prompt}] + conv_messages
+            if sys_prompt
+            else list(conv_messages)
+        )
+        working_messages, _was_compacted = compact_conversation_messages(prepared_messages)
+        def _message_text_for_est(msg: dict[str, Any]) -> str:
+            c = msg.get("content", "")
+            if isinstance(c, list):
+                return "\n".join(
+                    str(part.get("text", ""))
+                    for part in c
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+            return str(c)
+
+        system_tokens_est = sum(
+            _est_tokens(_message_text_for_est(m))
+            for m in working_messages
+            if m.get("role") == "system"
+        )
+        messages_tokens_est = sum(
+            _est_tokens(_message_text_for_est(m))
+            for m in working_messages
+            if m.get("role") != "system"
+        )
 
         total_prompt_tokens = 0
         total_cached_tokens = 0
@@ -976,6 +1653,7 @@ async def stream_chat_completion(
         ttft_samples: list[float] = []
         steps_count = 0
         max_steps = 6
+        turn_auto_approved = False
 
         for _step in range(max_steps):
             steps_count += 1
@@ -983,8 +1661,31 @@ async def stream_chat_completion(
             first_tok_ts: float | None = None
             step_usage: dict[str, Any] = {}
             step_content_parts: list[str] = []
+            step_reasoning_parts: list[str] = []
+            think_id = f"think_step_{steps_count}"
+            think_started_at: float | None = None
+            think_closed = False
             pending_calls: dict[int, dict[str, str]] = {}
             had_error = False
+
+            def _close_step_thinking() -> dict[str, Any] | None:
+                nonlocal think_closed
+                if think_started_at is None or think_closed:
+                    return None
+                think_closed = True
+                dur_ms = round((time.perf_counter() - think_started_at) * 1000.0, 1)
+                return _upsert_status(
+                    {
+                        "id": think_id,
+                        "action": "thinking",
+                        "step": steps_count,
+                        "description": "思考过程",
+                        "content": "".join(step_reasoning_parts),
+                        "duration_ms": dur_ms,
+                        "done": True,
+                        "timestamp": epoch_now(),
+                    }
+                )
 
             async for ev in stream_openai_completion(
                 conn=conn,
@@ -996,17 +1697,53 @@ async def stream_chat_completion(
                 if ev["type"] == "delta":
                     if first_tok_ts is None:
                         first_tok_ts = time.perf_counter()
+                    closed_th = _close_step_thinking()
+                    if closed_th is not None:
+                        yield sse({"type": "status", "status": closed_th})
                     step_content_parts.append(ev["content"])
                     content_parts.append(ev["content"])
                     yield sse(ev)
                 elif ev["type"] == "reasoning":
                     if first_tok_ts is None:
                         first_tok_ts = time.perf_counter()
+                    if think_started_at is None:
+                        think_started_at = time.perf_counter()
+                        yield sse(
+                            {
+                                "type": "status",
+                                "status": _upsert_status(
+                                    {
+                                        "id": think_id,
+                                        "action": "thinking",
+                                        "step": steps_count,
+                                        "description": "思考过程",
+                                        "content": "",
+                                        "done": False,
+                                        "timestamp": epoch_now(),
+                                    }
+                                ),
+                            }
+                        )
+                    step_reasoning_parts.append(ev["content"])
                     reasoning_parts.append(ev["content"])
-                    yield sse(ev)
+                    for existing in status_history:
+                        if existing.get("id") == think_id:
+                            existing["content"] = "".join(step_reasoning_parts)
+                            break
+                    yield sse(
+                        {
+                            "type": "reasoning",
+                            "content": ev["content"],
+                            "id": think_id,
+                            "step": steps_count,
+                        }
+                    )
                 elif ev["type"] == "tool_calls":
                     if first_tok_ts is None:
                         first_tok_ts = time.perf_counter()
+                    closed_th = _close_step_thinking()
+                    if closed_th is not None:
+                        yield sse({"type": "status", "status": closed_th})
                     for tc in ev.get("tool_calls") or []:
                         idx = int(tc.get("index", 0))
                         entry = pending_calls.setdefault(
@@ -1022,11 +1759,18 @@ async def stream_chat_completion(
                 elif ev["type"] == "usage":
                     step_usage = ev["usage"] or {}
                 elif ev["type"] == "error":
+                    closed_th = _close_step_thinking()
+                    if closed_th is not None:
+                        yield sse({"type": "status", "status": closed_th})
                     had_error = True
                     content_parts.append(f"\n\n> Error: {ev['message']}")
                     yield sse(ev)
                 elif ev["type"] == "done":
                     break
+
+            closed_th = _close_step_thinking()
+            if closed_th is not None:
+                yield sse({"type": "status", "status": closed_th})
 
             step_end = time.perf_counter()
             step_elapsed_ms = (step_end - step_start) * 1000.0
@@ -1080,18 +1824,260 @@ async def stream_chat_completion(
                 except Exception:
                     args = {}
 
+                display_name = (
+                    spec["method"]
+                    if spec and spec.get("kind") == "python"
+                    else (spec["tool_name"] if spec and spec.get("tool_name") else c["name"])
+                )
+                display_label = spec["label"] if spec else c["name"]
+                tool_kind = spec.get("kind", "mcp") if spec else "mcp"
+
+                # Anchor tool_call in chronological timeline
+                tc_status_id = f"tc_{c['id']}"
+
+                # Human-in-the-loop approval gate (triggered by MCP require_approval OR global enable_tool_permissions)
+                needs_approval = bool(
+                    spec is not None
+                    and not turn_auto_approved
+                    and (spec.get("require_approval") or global_tool_approval_enabled)
+                )
+                approval_rejected = False
+                approval_timeout = False
+
+                if needs_approval:
+                    pending_apr = create_tool_approval(
+                        user_id=user_id_str,
+                        chat_id=chat_id_out,
+                        tool_name=display_name,
+                        label=display_label,
+                        kind=tool_kind,
+                        arguments=args,
+                    )
+                    try:
+                        yield sse(
+                            {
+                                "type": "status",
+                                "status": _upsert_status(
+                                    {
+                                        "id": tc_status_id,
+                                        "action": "tool_call",
+                                        "tool_call_id": c["id"],
+                                        "step": steps_count,
+                                        "description": display_name,
+                                        "done": False,
+                                        "timestamp": epoch_now(),
+                                    }
+                                ),
+                            }
+                        )
+                        yield sse(
+                            {
+                                "type": "tool_call",
+                                "tool_call": {
+                                    "id": c["id"],
+                                    "name": display_name,
+                                    "label": display_label,
+                                    "kind": tool_kind,
+                                    "arguments": args,
+                                    "status": "requires_approval",
+                                    "approval_id": pending_apr.approval_id,
+                                },
+                            }
+                        )
+
+                        # Wait for user decision while emitting SSE keepalives every 15s (up to 180s)
+                        deadline = time.monotonic() + 180.0
+                        decision = "timeout"
+                        while True:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                break
+                            try:
+                                await asyncio.wait_for(
+                                    pending_apr.event.wait(),
+                                    timeout=min(15.0, remaining),
+                                )
+                                decision = pending_apr.decision or "reject"
+                                break
+                            except asyncio.TimeoutError:
+                                yield ": approval-keepalive\n\n"
+                    finally:
+                        release_tool_approval(pending_apr.approval_id)
+
+                    if decision == "approve_all":
+                        turn_auto_approved = True
+                    elif decision == "reject":
+                        approval_rejected = True
+                    elif decision == "timeout":
+                        approval_timeout = True
+
+                # Reset timer after user approval wait so tool_time_ms reflects execution time
+                t0 = time.perf_counter()
+
+                if approval_rejected or approval_timeout:
+                    tool_result_str = (
+                        "Error: tool call rejected by user."
+                        if approval_rejected
+                        else "Error: tool call approval timed out (no confirmation received)."
+                    )
+                    tc_entry = {
+                        "id": c["id"],
+                        "name": display_name,
+                        "label": display_label,
+                        "kind": tool_kind,
+                        "arguments": args,
+                        "result": tool_result_str,
+                        "status": "rejected",
+                        "duration_ms": 0.0,
+                    }
+                    recorded_tool_calls.append(tc_entry)
+                    yield sse(
+                        {
+                            "type": "status",
+                            "status": _upsert_status(
+                                {
+                                    "id": tc_status_id,
+                                    "action": "tool_call",
+                                    "tool_call_id": c["id"],
+                                    "step": steps_count,
+                                    "description": display_name,
+                                    "duration_ms": 0.0,
+                                    "done": True,
+                                    "timestamp": epoch_now(),
+                                }
+                            ),
+                        }
+                    )
+                    yield sse({"type": "tool_call", "tool_call": tc_entry})
+                    working_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": c["id"],
+                            "content": tool_result_str,
+                        }
+                    )
+                    continue
+
+                yield sse(
+                    {
+                        "type": "status",
+                        "status": _upsert_status(
+                            {
+                                "id": tc_status_id,
+                                "action": "tool_call",
+                                "tool_call_id": c["id"],
+                                "step": steps_count,
+                                "description": display_name,
+                                "done": False,
+                                "timestamp": epoch_now(),
+                            }
+                        ),
+                    }
+                )
+                yield sse(
+                    {
+                        "type": "tool_call",
+                        "tool_call": {
+                            "id": c["id"],
+                            "name": display_name,
+                            "label": display_label,
+                            "kind": tool_kind,
+                            "arguments": args,
+                            "status": "running",
+                            "approval_id": None,
+                        },
+                    }
+                )
+
+                tool_failed = False
                 if spec is None:
                     tool_result_str = f"Error: unknown tool '{c['name']}'"
+                    tool_failed = True
                 elif spec["kind"] == "python":
+                    ev_queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+                    async def _tool_event_emitter(ev: dict[str, Any]) -> None:
+                        if isinstance(ev, dict):
+                            await ev_queue.put(ev)
+
+                    async def _run_py_tool() -> str:
+                        try:
+                            with bind_tool_emitter(
+                                _tool_event_emitter,
+                                already_seen_file_ids=current_turn_file_ids,
+                            ):
+                                res = await execute_python_tool(
+                                    spec["code"],
+                                    spec["method"],
+                                    args,
+                                    spec.get("valves"),
+                                    user=tool_user_ctx,
+                                    files=chat_files,
+                                    chat_id=chat_id_out,
+                                    message_id=assistant_msg_id if chat_id_out else None,
+                                    event_emitter=_tool_event_emitter,
+                                )
+                            return (
+                                res
+                                if isinstance(res, str)
+                                else json.dumps(res, ensure_ascii=False, default=str)
+                            )
+                        finally:
+                            await ev_queue.put(None)
+
+                    tool_task = asyncio.create_task(_run_py_tool())
+                    while True:
+                        ev = await ev_queue.get()
+                        if ev is None:
+                            break
+                        ev_type = ev.get("type")
+                        data_obj = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+                        if ev_type == "status":
+                            desc = str(data_obj.get("description") or "").strip()
+                            if desc and not data_obj.get("hidden"):
+                                st_item: dict[str, Any] = {
+                                    "description": desc,
+                                    "done": bool(data_obj.get("done", False)),
+                                    "action": str(data_obj.get("action") or "tool"),
+                                    "timestamp": epoch_now(),
+                                }
+                                if data_obj.get("id"):
+                                    st_item["id"] = str(data_obj["id"])
+                                if data_obj.get("file_id"):
+                                    st_item["file_id"] = str(data_obj["file_id"])
+                                if data_obj.get("filename"):
+                                    st_item["filename"] = str(data_obj["filename"])
+                                if data_obj.get("detail"):
+                                    st_item["detail"] = str(data_obj["detail"])
+                                yield sse({"type": "status", "status": _upsert_status(st_item)})
+                        elif ev_type == "chat:message:files":
+                            emitted_files = data_obj.get("files") or []
+                            if emitted_files:
+                                seen_gen = {str(x.get("id") or "") for x in generated_attachments}
+                                for f_item in emitted_files:
+                                    if not isinstance(f_item, dict):
+                                        continue
+                                    fid_g = str(f_item.get("id") or "")
+                                    fname_g = str(f_item.get("filename") or f_item.get("name") or "file")
+                                    norm_g = {
+                                        **f_item,
+                                        "id": fid_g,
+                                        "filename": fname_g,
+                                        "name": fname_g,
+                                        "size_bytes": int(f_item.get("size_bytes") or f_item.get("size") or 0),
+                                        "url": f_item.get("url") or (f"/api/v1/files/{fid_g}/download" if fid_g else ""),
+                                    }
+                                    if not fid_g or fid_g not in seen_gen:
+                                        generated_attachments.append(norm_g)
+                                        if fid_g:
+                                            seen_gen.add(fid_g)
+                                yield sse({"type": "files", "files": generated_attachments})
+
                     try:
-                        res = await execute_python_tool(
-                            spec["code"], spec["method"], args, spec.get("valves")
-                        )
-                        tool_result_str = (
-                            res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, default=str)
-                        )
+                        tool_result_str = await tool_task
                     except Exception as exc:
                         tool_result_str = f"Tool execution error: {exc}"
+                        tool_failed = True
                 else:
                     try:
                         res = await invoke_mcp_tool(
@@ -1106,17 +2092,50 @@ async def stream_chat_completion(
                         )
                     except Exception as exc:
                         tool_result_str = f"MCP tool error: {exc}"
+                        tool_failed = True
+
+                # Also detect structured error JSON returned by tool
+                if not tool_failed and tool_result_str.strip().startswith("{"):
+                    try:
+                        parsed_res = json.loads(tool_result_str)
+                        if isinstance(parsed_res, dict) and (
+                            parsed_res.get("status") in ("error", "failed")
+                            or parsed_res.get("error")
+                        ):
+                            tool_failed = True
+                    except Exception:
+                        pass
 
                 t_elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 total_tool_ms += t_elapsed_ms
-                recorded_tool_calls.append(
+                tc_entry = {
+                    "id": c["id"],
+                    "name": display_name,
+                    "label": display_label,
+                    "arguments": args,
+                    "result": tool_result_str[:12000],
+                    "status": "error" if tool_failed else "done",
+                    "duration_ms": round(t_elapsed_ms, 1),
+                }
+                recorded_tool_calls.append(tc_entry)
+                yield sse(
                     {
-                        "id": c["id"],
-                        "name": spec["label"] if spec else c["name"],
-                        "arguments": args,
-                        "duration_ms": round(t_elapsed_ms, 1),
+                        "type": "status",
+                        "status": _upsert_status(
+                            {
+                                "id": tc_status_id,
+                                "action": "tool_call",
+                                "tool_call_id": c["id"],
+                                "step": steps_count,
+                                "description": display_name,
+                                "duration_ms": round(t_elapsed_ms, 1),
+                                "done": True,
+                                "timestamp": epoch_now(),
+                            }
+                        ),
                     }
                 )
+                yield sse({"type": "tool_call", "tool_call": tc_entry})
                 working_messages.append(
                     {
                         "role": "tool",
@@ -1159,6 +2178,35 @@ async def stream_chat_completion(
         full_content = "".join(content_parts)
         full_reasoning = "".join(reasoning_parts) or None
 
+        # Resolve authoritative FileRecord metadata for all /api/v1/files/<id> links in the answer
+        referenced_fids = list(
+            dict.fromkeys(re.findall(r"/api/v1/files/([0-9a-fA-F-]{8,64})", full_content or ""))
+        )
+        if referenced_fids:
+            async with AsyncSessionLocal() as ref_db:
+                ref_rows = (
+                    await ref_db.execute(select(FileRecord).where(FileRecord.id.in_(referenced_fids)))
+                ).scalars().all()
+                ref_map = {r.id: r for r in ref_rows}
+            seen_gen_ids = {str(x.get("id") or "") for x in generated_attachments if isinstance(x, dict)}
+            for fid_ref in referenced_fids:
+                if fid_ref in seen_gen_ids or fid_ref not in ref_map:
+                    continue
+                fr = ref_map[fid_ref]
+                generated_attachments.append(
+                    {
+                        "id": fr.id,
+                        "file_id": fr.id,
+                        "filename": fr.filename,
+                        "name": fr.filename,
+                        "content_type": fr.content_type,
+                        "size_bytes": fr.size_bytes,
+                        "size": fr.size_bytes,
+                        "url": f"/api/v1/files/{fr.id}/download",
+                    }
+                )
+                seen_gen_ids.add(fr.id)
+
         if chat_id_out:
             async with AsyncSessionLocal() as save_db:
                 msg_row = (
@@ -1169,91 +2217,58 @@ async def stream_chat_completion(
                     msg_row.reasoning = full_reasoning
                     msg_row.sources = sources
                     msg_row.tool_calls = recorded_tool_calls
+                    msg_row.status_history = status_history
+                    if generated_attachments:
+                        existing_att = list(msg_row.attachments or [])
+                        seen_att = {str(x.get("id") or "") for x in existing_att if isinstance(x, dict)}
+                        for ga in generated_attachments:
+                            ga_id = str(ga.get("id") or "")
+                            if not ga_id or ga_id not in seen_att:
+                                existing_att.append(ga)
+                                if ga_id:
+                                    seen_att.add(ga_id)
+                        msg_row.attachments = existing_att
                     msg_row.usage = usage
                     msg_row.done = True
                     msg_row.updated_at = epoch_now()
                     await save_db.commit()
 
-                # Auto-generate concise summarized title for brand-new conversations
-                if is_new_chat and conn is not None and full_content.strip():
+                # Auto-generate concise inductive title for new / unsummarized / greeting-only chats
+                if _should_auto_generate_title(chat_title_out, is_new_chat, raw_msg_records) and full_content.strip():
                     try:
-                        iface_row = (
-                            await save_db.execute(
-                                select(SystemConfig).where(SystemConfig.key == "interface_settings")
-                            )
-                        ).scalar_one_or_none()
-                        iface_cfg = (
-                            iface_row.value
-                            if iface_row and isinstance(iface_row.value, dict)
-                            else {}
+                        title_messages = [
+                            {"role": r_role, "content": r_content, "attachments": r_atts}
+                            for r_role, r_content, r_atts in raw_msg_records
+                        ] + [
+                            {
+                                "role": "assistant",
+                                "content": full_content,
+                                "attachments": generated_attachments,
+                            }
+                        ]
+                        cleaned_title = await generate_conversation_title(
+                            save_db,
+                            body.model_id,
+                            title_messages,
+                            respect_setting=True,
                         )
-                        if iface_cfg.get("enable_title_generation", True) is not False:
-                            custom_tpl = str(iface_cfg.get("title_generation_prompt") or "").strip()
-                            user_snippet = body.prompt.strip()[:400]
-                            asst_snippet = full_content.strip()[:500]
-                            if custom_tpl:
-                                title_prompt = custom_tpl.replace(
-                                    "{{MESSAGES:END:2}}",
-                                    f"User: {user_snippet}\nAssistant: {asst_snippet}",
+                        if cleaned_title:
+                            chat_row = (
+                                await save_db.execute(select(Chat).where(Chat.id == chat_id_out))
+                            ).scalar_one_or_none()
+                            if chat_row is not None:
+                                chat_row.title = cleaned_title
+                                chat_row.updated_at = epoch_now()
+                                await save_db.commit()
+                                yield sse(
+                                    {
+                                        "type": "title",
+                                        "chat_id": chat_id_out,
+                                        "title": cleaned_title,
+                                    }
                                 )
-                            else:
-                                title_prompt = (
-                                    "Generate an ultra-short topic title for this conversation in the SAME language as the user.\n"
-                                    "Strict rules:\n"
-                                    "- Chinese: 4 to 8 characters max (e.g. '报销流程咨询', 'SQL 查询优化', '日常问候').\n"
-                                    "- English: 2 to 5 words max (e.g. 'Expense Policy', 'SQL Query Tuning', 'Casual Greeting').\n"
-                                    "- Noun phrase only. No full sentences, no quotes, no prefixes, no markdown, no punctuation.\n"
-                                    "- Output ONLY the title text.\n\n"
-                                    f"User: {user_snippet}\nAssistant: {asst_snippet}"
-                                )
-                            raw_title, _ = await complete_once(
-                                save_db,
-                                body.model_id,
-                                [{"role": "user", "content": title_prompt}],
-                                params={"max_tokens": 24, "temperature": 0.1},
-                            )
-                            cleaned_title = (
-                                re.sub(r"<think>[\s\S]*?</think>", "", raw_title or "")
-                                .strip()
-                                .splitlines()[0]
-                                if (raw_title or "").strip()
-                                else ""
-                            )
-                            cleaned_title = re.sub(
-                                r"^(?:标题|主题|总结|title|topic)\s*[:：]\s*",
-                                "",
-                                cleaned_title,
-                                flags=re.IGNORECASE,
-                            )
-                            cleaned_title = cleaned_title.strip(" \"'`#*《》【】[]()：:。.!！?？-—")
-                            # Keep concise head if model still appends a subtitle after colon/dash
-                            for sep in ("：", ":", " — ", " - "):
-                                if sep in cleaned_title:
-                                    head = cleaned_title.split(sep, 1)[0].strip()
-                                    if len(head) >= 4:
-                                        cleaned_title = head
-                                        break
-                            has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in cleaned_title)
-                            max_len = 16 if has_cjk else 36
-                            if len(cleaned_title) > max_len:
-                                cleaned_title = cleaned_title[:max_len].rstrip(" ,;-—")
-                            if cleaned_title and not cleaned_title.startswith("[Error:"):
-                                chat_row = (
-                                    await save_db.execute(select(Chat).where(Chat.id == chat_id_out))
-                                ).scalar_one_or_none()
-                                if chat_row is not None:
-                                    chat_row.title = cleaned_title
-                                    chat_row.updated_at = epoch_now()
-                                    await save_db.commit()
-                                    yield sse(
-                                        {
-                                            "type": "title",
-                                            "chat_id": chat_id_out,
-                                            "title": cleaned_title,
-                                        }
-                                    )
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log.warning("Auto title generation failed for chat %s: %s", chat_id_out, exc)
 
                 # Async fire-and-forget Langfuse trace sync
                 try:
@@ -1271,6 +2286,26 @@ async def stream_chat_completion(
                 except Exception:
                     pass
 
-        yield sse({"type": "done", "usage": usage, "sources": sources})
+        # Record lightweight usage log for BOTH saved chats and temporary chats (zero content stored)
+        await record_model_usage_log(
+            user_id=user_id_str,
+            model_id=meter_model_id,
+            base_model_id=meter_base_model_id,
+            chat_id=chat_id_out or body.chat_id,
+            message_id=assistant_msg_id if chat_id_out else None,
+            source=meter_source,
+            usage=usage,
+        )
+
+        yield sse(
+            {
+                "type": "done",
+                "usage": usage,
+                "sources": sources,
+                "tool_calls": recorded_tool_calls,
+                "status_history": status_history,
+                "attachments": generated_attachments,
+            }
+        )
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")

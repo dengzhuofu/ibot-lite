@@ -4,6 +4,7 @@ import {
   Menu,
   MessageSquareDashed,
   Plus,
+  Search,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -39,7 +40,9 @@ export function ChatNavbar({
     activeChatId,
     activeChatTitle,
     setActiveChatMeta,
+    updateChatTitle,
     refreshChats,
+    setSearchModalOpen,
   } = useChatStore();
   const { sidebarOpen, toggleSidebar, temporaryChat, toggleTemporaryChat, locale, t } = useUiStore();
   const isZh = locale === 'zh-CN';
@@ -62,6 +65,20 @@ export function ChatNavbar({
       await refreshChats();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRegenerateTitle = async () => {
+    if (!activeChatId) return;
+    const tid = toast.loading(isZh ? '正在生成归纳标题…' : 'Generating title…');
+    try {
+      const updated = await api.generateChatTitle(activeChatId);
+      updateChatTitle(updated.id, updated.title);
+      toast.success(isZh ? `标题已更新：${updated.title}` : `Title updated: ${updated.title}`, {
+        id: tid,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err), { id: tid });
     }
   };
 
@@ -216,6 +233,17 @@ export function ChatNavbar({
             </button>
           )}
 
+          <button
+            id="topbar-search-button"
+            type="button"
+            onClick={() => setSearchModalOpen(true)}
+            title={`${t('nav.search')} (Ctrl+K)`}
+            aria-label={t('nav.search')}
+            className="flex size-8 items-center justify-center rounded-full text-gray-500 transition hover:bg-black/[0.05] hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
+          >
+            <Search className="size-[15px]" strokeWidth={1.75} />
+          </button>
+
           <ChatPaneMenu
             buttonId="chat-context-menu-button"
             hasChat={Boolean(activeChatId)}
@@ -225,6 +253,7 @@ export function ChatNavbar({
               setTitleDraft(activeChatTitle);
               setEditingTitle(true);
             }}
+            onRegenerateTitle={activeChatId && !temporaryChat ? handleRegenerateTitle : undefined}
             onTogglePin={currentChat ? handleTogglePin : undefined}
             onArchive={handleArchive}
             onShare={handleShare}

@@ -544,7 +544,7 @@ export function PersonalUsageTab() {
 
   const heatmapLabelFor = (entry: UsageHeatmapEntry) =>
     heatmapMode === 'weekly'
-      ? `${isZh ? '当周起于' : 'Week of'} ${weekStartIso(entry.date)}`
+      ? `${isZh ? '周起始' : 'Week of'} ${weekStartIso(entry.date)}`
       : heatmapMode === 'cumulative'
         ? `${isZh ? '截至' : 'Through'} ${entry.date}`
         : entry.date;
@@ -575,14 +575,14 @@ export function PersonalUsageTab() {
   return (
     <div className="space-y-6">
       {/* 1. Overview — 5-column horizontal KPI row inside a single SettingSection card */}
-      <SettingSection title={isZh ? '概述' : 'Overview'}>
+      <SettingSection title={isZh ? '概览' : 'Overview'}>
         <div className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3.5 md:grid-cols-5">
           <div>
             <div className="text-sm font-medium text-gray-900 dark:text-white">
               {formatCompactNumber(usage.totals.lifetime_tokens)}
             </div>
             <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
-              {isZh ? '终生 token' : 'Lifetime tokens'}
+              {isZh ? '累计 Token' : 'Lifetime tokens'}
             </div>
           </div>
           <div>
@@ -590,7 +590,7 @@ export function PersonalUsageTab() {
               {formatCompactNumber(usage.totals.peak_daily_tokens)}
             </div>
             <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
-              {isZh ? '峰值 token' : 'Peak tokens'}
+              {isZh ? '单日最高 Token' : 'Peak tokens'}
             </div>
           </div>
           <div>
@@ -598,7 +598,7 @@ export function PersonalUsageTab() {
               {formatDuration(usage.totals.longest_chat_seconds)}
             </div>
             <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
-              {isZh ? '最长活跃对话' : 'Longest active chat'}
+              {isZh ? '最长会话时长' : 'Longest active chat'}
             </div>
           </div>
           <div>
@@ -606,7 +606,7 @@ export function PersonalUsageTab() {
               {usage.totals.current_streak.toLocaleString()}
             </div>
             <div className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
-              {isZh ? '当前连续天数' : 'Current streak'}
+              {isZh ? '连续使用天数' : 'Current streak'}
             </div>
           </div>
           <div>
@@ -624,7 +624,7 @@ export function PersonalUsageTab() {
       <section className="w-full">
         <div className="mb-2 flex min-w-0 items-center justify-between gap-3">
           <h3 className="min-w-0 shrink truncate text-xs text-gray-400 dark:text-gray-500">
-            {isZh ? 'Token 活动' : 'Token activity'}
+            {isZh ? '用量热力' : 'Token activity'}
           </h3>
           <div className="flex min-w-0 shrink items-center gap-3 whitespace-nowrap">
             {(
@@ -775,25 +775,25 @@ export function PersonalUsageTab() {
 
       {/* 3. Activity Insights / Top Models / Most Used Tools */}
       {!hasUsage ? (
-        <SettingSection title={isZh ? '活动' : 'Activity'}>
+        <SettingSection title={isZh ? '使用记录' : 'Activity'}>
           <div className="px-4 py-3.5 text-xs text-gray-500 dark:text-gray-400">
             {isZh ? '暂无使用数据' : 'No usage data found'}
           </div>
         </SettingSection>
       ) : (
         <>
-          <SettingSection title={isZh ? '活动分析' : 'Activity Insights'}>
+          <SettingSection title={isZh ? '使用明细' : 'Activity Insights'}>
             <SettingRow label={isZh ? '模型' : 'Models'}>
               <span className="text-xs text-gray-900 dark:text-white">
                 {usage.totals.models_used.toLocaleString()}
               </span>
             </SettingRow>
-            <SettingRow label={isZh ? '每次对话的平均 Token 数' : 'Average tokens per chat'}>
+            <SettingRow label={isZh ? '单次对话平均 Token' : 'Average tokens per chat'}>
               <span className="text-xs text-gray-900 dark:text-white">
                 {formatCompactNumber(usage.insights.average_tokens_per_chat)}
               </span>
             </SettingRow>
-            <SettingRow label={isZh ? '每个活跃日的平均消息数' : 'Average messages per active day'}>
+            <SettingRow label={isZh ? '活跃日均消息' : 'Average messages per active day'}>
               <span className="text-xs text-gray-900 dark:text-white">
                 {usage.insights.average_messages_per_active_day.toLocaleString()}
               </span>
@@ -803,7 +803,7 @@ export function PersonalUsageTab() {
                 {usage.totals.user_messages.toLocaleString()} · {usage.insights.user_message_share}%
               </span>
             </SettingRow>
-            <SettingRow label={isZh ? '助手消息' : 'Assistant messages'}>
+            <SettingRow label={isZh ? '模型回复' : 'Assistant messages'}>
               <span className="text-xs text-gray-900 dark:text-white">
                 {usage.totals.assistant_messages.toLocaleString()} ·{' '}
                 {usage.insights.assistant_message_share}%
@@ -816,7 +816,7 @@ export function PersonalUsageTab() {
             </SettingRow>
           </SettingSection>
 
-          <SettingSection title={isZh ? '热门模型' : 'Top Models'}>
+          <SettingSection title={isZh ? '常用模型' : 'Top Models'}>
             {usage.top_models.length === 0 ? (
               <div className="px-4 py-3.5 text-xs text-gray-500 dark:text-gray-400">
                 {isZh ? '暂无模型使用记录' : 'No model usage found'}
@@ -834,7 +834,7 @@ export function PersonalUsageTab() {
           </SettingSection>
 
           {usage.top_tools.length > 0 && (
-            <SettingSection title={isZh ? '最常用工具' : 'Most Used Tools'}>
+            <SettingSection title={isZh ? '常用工具' : 'Most Used Tools'}>
               {usage.top_tools.map((tool) => (
                 <SettingRow key={tool.name} label={tool.name}>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
@@ -846,12 +846,6 @@ export function PersonalUsageTab() {
           )}
         </>
       )}
-
-      <div className="text-right text-[11px] text-gray-400 dark:text-gray-500">
-        {isZh
-          ? 'Token 数为估算值，可能与实际接口用量不一致'
-          : 'Token counts are estimates and may not reflect actual API usage'}
-      </div>
     </div>
   );
 }

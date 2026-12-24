@@ -123,10 +123,14 @@ async def embed_texts(
     model: str | None = None,
     batch_size: int = 16,
     concurrent_requests: int = 4,
+    prefix: str = "",
 ) -> list[list[float]]:
     """Compute embeddings via OpenAI, Ollama, SentenceTransformer, or local-384 fallback."""
     if not texts:
         return []
+
+    if prefix:
+        texts = [f"{prefix}{t}" for t in texts]
 
     eng = (engine or "openai").strip().lower()
     mdl = (model or "local-384").strip()

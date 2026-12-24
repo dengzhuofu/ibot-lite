@@ -58,6 +58,59 @@ export interface PublicConfig {
     title_en: string;
     content_zh: string;
     content_en: string;
+    updated_at?: number | null;
+  };
+}
+
+export interface AiTermsStats {
+  enabled: boolean;
+  version: string;
+  accepted_count: number;
+  total_users: number;
+  updated_at?: number | null;
+}
+
+export type UnifiedLogCategory =
+  | 'all'
+  | 'auth'
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'import_export'
+  | 'system';
+
+export interface UnifiedLogItem {
+  id: string;
+  raw_id: string;
+  source: 'operation' | 'login';
+  user_id?: string | null;
+  user_name: string;
+  user_email?: string | null;
+  user_role?: string | null;
+  category: Exclude<UnifiedLogCategory, 'all'>;
+  module: string;
+  action: string;
+  summary: string;
+  auth_method?: string | null;
+  target_type?: string | null;
+  target_id?: string | null;
+  status: 'success' | 'failure';
+  status_code: number;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  detail: Record<string, unknown>;
+  created_at: number;
+}
+
+export interface UnifiedLogsResponse {
+  items: UnifiedLogItem[];
+  total: number;
+  page: number;
+  limit: number;
+  stats: {
+    total: number;
+    categories: Record<string, number>;
+    modules: string[];
   };
 }
 
@@ -250,6 +303,7 @@ export interface ResourceVersionItem {
 export interface SkillAttachment {
   path: string;
   content: string;
+  encoding?: 'utf-8' | 'base64';
   size?: number;
 }
 
@@ -353,6 +407,48 @@ export interface ChatSource {
   url?: string;
   snippet: string;
   score?: number;
+  page?: number | string;
+  external?: boolean;
+  provider?: string;
+  knowledge_name?: string;
+}
+
+export interface ChatAttachmentItem {
+  id?: string;
+  filename: string;
+  name?: string;
+  content_type?: string;
+  size_bytes?: number;
+  size?: number;
+  url?: string;
+}
+
+export interface ChatToolCallItem {
+  id: string;
+  name: string;
+  label?: string;
+  kind?: 'mcp' | 'python' | string;
+  arguments?: Record<string, unknown>;
+  result?: string;
+  status?: 'requires_approval' | 'running' | 'done' | 'error' | 'rejected';
+  approval_id?: string | null;
+  duration_ms?: number;
+}
+
+export interface ChatStatusItem {
+  id?: string;
+  description: string;
+  done?: boolean;
+  hidden?: boolean;
+  action?: string;
+  step?: number;
+  content?: string;
+  duration_ms?: number;
+  tool_call_id?: string;
+  file_id?: string;
+  filename?: string;
+  detail?: string;
+  timestamp?: number;
 }
 
 export interface ChatMessageItem {
@@ -363,12 +459,87 @@ export interface ChatMessageItem {
   content: string;
   reasoning?: string | null;
   model_id?: string | null;
-  attachments?: { id?: string; filename: string; size_bytes?: number }[];
+  attachments?: ChatAttachmentItem[];
+  tool_calls?: ChatToolCallItem[];
+  status_history?: ChatStatusItem[];
   sources?: ChatSource[];
   usage?: Record<string, number>;
   feedback?: number | null;
   done: boolean;
   created_at?: number;
+}
+
+export interface ExcelPreviewCell {
+  c?: number;
+  v: string;
+  f?: string;
+  rs?: number;
+  cs?: number;
+  bg?: string;
+  fg?: string;
+  fs?: number;
+  b?: boolean;
+  it?: boolean;
+  w?: boolean;
+  a?: 'left' | 'center' | 'right';
+  va?: 'top' | 'center' | 'bottom';
+  bd?: { t?: string; r?: string; b?: string; l?: string };
+}
+
+export interface ExcelPreviewImage {
+  name: string;
+  data_url: string;
+  col?: number;
+  row?: number;
+  col_off?: number;
+  row_off?: number;
+  to_col?: number | null;
+  to_row?: number | null;
+  to_col_off?: number;
+  to_row_off?: number;
+  width?: number;
+  height?: number;
+}
+
+export interface FilePreviewPayload {
+  kind: 'excel' | 'docx' | 'zip' | 'text' | 'binary' | 'unsupported';
+  category: string;
+  filename: string;
+  size_bytes?: number;
+  // Excel
+  sheet_names?: string[];
+  active_sheet?: string;
+  rows?: ExcelPreviewCell[][];
+  col_count?: number;
+  col_widths?: number[];
+  row_heights?: number[];
+  total_rows?: number;
+  total_cols?: number;
+  truncated?: boolean;
+  images?: ExcelPreviewImage[];
+  // Docx
+  blocks?: (
+    | { type: 'heading'; level: number; text: string }
+    | { type: 'paragraph'; text: string }
+    | { type: 'table'; rows: string[][] }
+  )[];
+  // Zip
+  entries?: {
+    path: string;
+    name: string;
+    size: number;
+    category: string;
+    previewable: boolean;
+  }[];
+  archive_filename?: string;
+  inner_path?: string;
+  // Text / Code / HTML / Markdown / CSV / SVG / JSON
+  ext?: string;
+  content?: string;
+  // Binary (PDF / Image)
+  content_type?: string;
+  download_url?: string;
+  data_url?: string;
 }
 
 export interface UploadedFileItem {
@@ -379,6 +550,80 @@ export interface UploadedFileItem {
   has_text: boolean;
   text_length: number;
   created_at: number;
+}
+
+export type ExternalKnowledgeProvider = 'qdrant' | 'milvus' | 'pgvector' | 'custom_http';
+
+export interface ExternalKnowledgeSourceConfig {
+  type?: string;
+  name: string;
+  config?: Record<string, string>;
+}
+
+export interface ExternalKnowledgeHealth {
+  ok: boolean;
+  checked_at?: number;
+  latency_ms?: number;
+  result_count?: number;
+  error?: string | null;
+}
+
+export interface ExternalKnowledgeConnection {
+  id: string;
+  name: string;
+  provider: ExternalKnowledgeProvider | string;
+  endpoint: string;
+  config?: {
+    timeout?: number;
+    db_name?: string;
+    [key: string]: unknown;
+  };
+  capabilities?: Record<string, unknown>;
+  health?: ExternalKnowledgeHealth | null;
+  enabled: boolean;
+  auth_configured: boolean;
+  knowledge_count?: number;
+  created_by?: string;
+  created_at?: number;
+  updated_at?: number;
+}
+
+export interface ExternalKnowledgeInfo {
+  connection_id?: string | null;
+  connection_name?: string;
+  provider: ExternalKnowledgeProvider | string;
+  source?: ExternalKnowledgeSourceConfig;
+  auth_mode?: string;
+  capabilities?: Record<string, unknown>;
+  enabled?: boolean;
+  auth_configured?: boolean;
+  health?: ExternalKnowledgeHealth | null;
+}
+
+export interface ExternalRetrievalHit {
+  knowledge_id?: string;
+  knowledge_name?: string;
+  filename: string;
+  title?: string;
+  source?: string;
+  url?: string | null;
+  page?: number | string | null;
+  document_id?: string | null;
+  provider?: string;
+  external?: boolean;
+  content: string;
+  score: number;
+  distance?: number | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ExternalRetrievalTestResult {
+  ok: boolean;
+  documents: string[];
+  metadatas: Record<string, unknown>[];
+  distances: (number | null)[];
+  hits: ExternalRetrievalHit[];
+  latency_ms: number;
 }
 
 export interface KnowledgeBaseItem {
@@ -392,10 +637,12 @@ export interface KnowledgeBaseItem {
   chunk_size: number;
   chunk_overlap: number;
   is_external: boolean;
-  external_config: Record<string, string>;
+  external_config: Record<string, unknown>;
+  external_info?: ExternalKnowledgeInfo | null;
   meta?: Record<string, unknown>;
   access_grants?: AccessGrant[];
   write_access?: boolean;
+  can_manage?: boolean;
   file_count: number;
   updated_at: number;
 }
@@ -588,6 +835,165 @@ export interface AnalyticsOverview {
   daily_trend: { date: string; messages: number; active_chats: number }[];
 }
 
+export type AnalyticsSource = 'chat' | 'temporary' | 'channel' | 'api' | null;
+export type AnalyticsGranularity = '10m' | 'hourly' | '3h' | '6h' | 'daily';
+
+export interface AnalyticsSummaryResponse {
+  total_messages: number;
+  total_chats: number;
+  total_models: number;
+  total_users: number;
+  total_temporary_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+}
+
+export interface AnalyticsModelEntry {
+  model_id: string;
+  name: string;
+  count: number;
+  unique_users: number;
+  unique_chats: number;
+  temporary_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+}
+
+export interface AnalyticsUserEntry {
+  user_id: string | null;
+  name?: string | null;
+  email?: string | null;
+  profile_image_url?: string | null;
+  count: number;
+  temporary_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+}
+
+export interface AnalyticsDailyBucket {
+  date: string;
+  models: Record<string, number>;
+}
+
+export interface AnalyticsModelUserRow {
+  user_id: string | null;
+  name?: string | null;
+  email?: string | null;
+  profile_image_url?: string | null;
+  count: number;
+  chat_count: number;
+  temporary_count: number;
+  unique_chats: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  last_used_at?: number | null;
+}
+
+export interface AnalyticsModelUsersResponse {
+  model_id: string;
+  users: AnalyticsModelUserRow[];
+  total: number;
+  total_calls: number;
+  total_temporary_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+}
+
+export interface AnalyticsUserModelRow {
+  model_id: string;
+  name: string;
+  count: number;
+  chat_count: number;
+  temporary_count: number;
+  unique_chats: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  last_used_at?: number | null;
+}
+
+export interface AnalyticsUserModelsResponse {
+  user_id: string | null;
+  models: AnalyticsUserModelRow[];
+  total: number;
+  total_calls: number;
+  total_temporary_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+}
+
+export interface AnalyticsSessionItem {
+  id: string;
+  title: string;
+  user_id: string | null;
+  user_name?: string | null;
+  profile_image_url?: string | null;
+  folder_name?: string | null;
+  prompts: number;
+  responses: number;
+  recorded_responses: number;
+  complete_responses: number;
+  tokens: number;
+  errors: number;
+  started_at: number | null;
+  last_active: number | null;
+  span_seconds: number | null;
+  model_id: string | null;
+  model_count: number;
+}
+
+export interface AnalyticsSessionOverview {
+  sessions: number;
+  prompts: number;
+  responses: number;
+  tokens: number;
+  errors: number;
+  recorded_responses: number;
+  complete_responses: number;
+  max_tokens: number;
+  token_distribution: number[];
+}
+
+export interface AnalyticsSessionsResponse {
+  items: AnalyticsSessionItem[];
+  total: number;
+  has_more: boolean;
+  overview: AnalyticsSessionOverview;
+}
+
+export interface AnalyticsSessionDetailResponse {
+  session: {
+    id: string;
+    title: string;
+    user_id: string | null;
+    user_name?: string | null;
+    profile_image_url?: string | null;
+    prompts: number;
+    responses: number;
+    tokens: number;
+    started_at: number | null;
+    last_active: number | null;
+  };
+  items: {
+    id: string;
+    model_id: string | null;
+    model_name: string;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    model_time_ms?: number | null;
+    tool_calls: { name: string; status: string }[];
+    is_error: boolean;
+    created_at: number;
+  }[];
+}
+
 export type StreamEvent =
   | {
       type: 'meta';
@@ -599,11 +1005,22 @@ export type StreamEvent =
       sources: ChatSource[];
     }
   | { type: 'delta'; content: string }
-  | { type: 'reasoning'; content: string }
+  | { type: 'reasoning'; content: string; id?: string; step?: number }
+  | { type: 'status'; status: ChatStatusItem }
+  | { type: 'sources'; sources: ChatSource[] }
+  | { type: 'tool_call'; tool_call: ChatToolCallItem }
+  | { type: 'files'; files: ChatAttachmentItem[] }
   | { type: 'title'; chat_id: string | null; title: string }
   | { type: 'usage'; usage: Record<string, number> }
   | { type: 'error'; message: string }
-  | { type: 'done'; usage?: Record<string, number>; sources?: ChatSource[] };
+  | {
+      type: 'done';
+      usage?: Record<string, number>;
+      sources?: ChatSource[];
+      tool_calls?: ChatToolCallItem[];
+      status_history?: ChatStatusItem[];
+      attachments?: ChatAttachmentItem[];
+    };
 
 export class ApiError extends Error {
   status: number;
@@ -615,6 +1032,63 @@ export class ApiError extends Error {
 
 function getToken(): string | null {
   return localStorage.getItem('ibot_token');
+}
+
+export async function fetchAuthenticatedBlobUrl(url: string): Promise<{
+  blobUrl: string;
+  contentType: string;
+}> {
+  const token = getToken();
+  const headers = new Headers();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(url, { headers, credentials: 'include' });
+  if (!res.ok) {
+    throw new Error(`Failed to load file (${res.status})`);
+  }
+  const blob = await res.blob();
+  return {
+    blobUrl: URL.createObjectURL(blob),
+    contentType: res.headers.get('content-type') || blob.type || '',
+  };
+}
+
+export async function downloadAuthenticatedFile(
+  url: string,
+  fallbackFilename = 'download'
+): Promise<void> {
+  const token = getToken();
+  const headers = new Headers();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(url, { headers, credentials: 'include' });
+  if (!res.ok) {
+    throw new Error(`Download failed (${res.status})`);
+  }
+  let filename = fallbackFilename;
+  const cd = res.headers.get('content-disposition') || '';
+  const utf8Match = cd.match(/filename\*=UTF-8''([^;\n]+)/i);
+  const plainMatch = cd.match(/filename="?([^";\n]+)"?/i);
+  if (utf8Match?.[1]) {
+    try {
+      filename = decodeURIComponent(utf8Match[1]);
+    } catch {
+      filename = utf8Match[1];
+    }
+  } else if (plainMatch?.[1]) {
+    filename = plainMatch[1];
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -665,7 +1139,11 @@ export async function* streamChatCompletion(
     tool_ids?: string[];
     mcp_server_ids?: string[];
     attachments?: { id?: string; filename: string; size_bytes?: number }[];
-    history_messages?: { role: string; content: string }[];
+    history_messages?: {
+      role: string;
+      content: string;
+      attachments?: { id?: string; filename: string; size_bytes?: number }[];
+    }[];
   },
   signal?: AbortSignal
 ): AsyncGenerator<StreamEvent> {
@@ -778,9 +1256,16 @@ export const api = {
       body: JSON.stringify({ code }),
     }),
 
+  getTerms: () => apiRequest<PublicConfig['ai_terms']>('/api/v1/terms/'),
+  getTermsStats: () => apiRequest<AiTermsStats>('/api/v1/terms/stats'),
+  toggleTermsEnabled: (enabled: boolean) =>
+    apiRequest<PublicConfig['ai_terms']>('/api/v1/terms/enabled', {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    }),
   acceptTerms: () =>
     apiRequest<{ status: string; version: string }>('/api/v1/terms/accept', { method: 'POST' }),
-  updateTerms: (payload: PublicConfig['ai_terms']) =>
+  updateTerms: (payload: PublicConfig['ai_terms'] & { bump_version?: boolean }) =>
     apiRequest<PublicConfig['ai_terms']>('/api/v1/terms/', {
       method: 'PUT',
       body: JSON.stringify(payload),
@@ -791,8 +1276,16 @@ export const api = {
     apiRequest<DirectoryUserItem[]>(`/api/v1/users/directory?q=${encodeURIComponent(q)}`),
   listGroupDirectory: () => apiRequest<DirectoryGroupItem[]>('/api/v1/groups/directory'),
   listUsers: (q = '') =>
-    apiRequest<UserProfile[]>(`/api/v1/users/?q=${encodeURIComponent(q)}`),
-  updateUser: (id: string, payload: { name?: string; role?: string; is_active?: boolean }) =>
+    apiRequest<UserProfile[]>(`/api/v1/users/?q=${encodeURIComponent(q)}&limit=200`),
+  createUser: (payload: { name: string; email: string; password: string; role: string }) =>
+    apiRequest<UserProfile>('/api/v1/users/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    id: string,
+    payload: { name?: string; email?: string; password?: string; role?: string; is_active?: boolean }
+  ) =>
     apiRequest<UserProfile>(`/api/v1/users/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -801,14 +1294,31 @@ export const api = {
     apiRequest<{ status: string }>(`/api/v1/users/${id}`, { method: 'DELETE' }),
 
   listGroups: () => apiRequest<GroupItem[]>('/api/v1/groups/'),
-  createGroup: (payload: { name: string; description: string; permissions?: Record<string, unknown> }) =>
+  getDefaultPermissions: () =>
+    apiRequest<Record<string, Record<string, boolean>>>('/api/v1/groups/default-permissions'),
+  updateDefaultPermissions: (payload: Record<string, Record<string, boolean>>) =>
+    apiRequest<Record<string, Record<string, boolean>>>('/api/v1/groups/default-permissions', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  createGroup: (payload: {
+    name: string;
+    description: string;
+    parent_group_id?: string | null;
+    permissions?: Record<string, unknown>;
+  }) =>
     apiRequest<GroupItem>('/api/v1/groups/', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   updateGroup: (
     id: string,
-    payload: { name?: string; description?: string; permissions?: Record<string, unknown> }
+    payload: {
+      name?: string;
+      description?: string;
+      parent_group_id?: string | null;
+      permissions?: Record<string, unknown>;
+    }
   ) =>
     apiRequest<GroupItem>(`/api/v1/groups/${id}`, {
       method: 'PATCH',
@@ -822,6 +1332,58 @@ export const api = {
   deleteGroup: (id: string) =>
     apiRequest<{ status: string }>(`/api/v1/groups/${id}`, { method: 'DELETE' }),
 
+  listUnifiedLogs: (params: {
+    category?: UnifiedLogCategory;
+    module?: string;
+    status?: string;
+    q?: string;
+    start_time?: number;
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.category) qs.set('category', params.category);
+    if (params.module) qs.set('module', params.module);
+    if (params.status) qs.set('status', params.status);
+    if (params.q) qs.set('q', params.q);
+    if (params.start_time) qs.set('start_time', String(params.start_time));
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    return apiRequest<UnifiedLogsResponse>(`/api/v1/logs/entries?${qs.toString()}`);
+  },
+  exportUnifiedLogsCsv: async (payload: {
+    ids?: string[];
+    category?: string;
+    module?: string;
+    status?: string;
+    q?: string;
+    start_time?: number;
+  }) => {
+    const token = getToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch('/api/v1/logs/export', {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`Export failed (${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ibot-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  },
+  deleteUnifiedLogs: (ids: string[]) =>
+    apiRequest<{ deleted: number }>('/api/v1/logs/delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   listLoginLogs: () => apiRequest<LoginLogItem[]>('/api/v1/logs/login'),
   listOperationLogs: () => apiRequest<OperationLogItem[]>('/api/v1/logs/operations'),
 
@@ -1015,6 +1577,13 @@ export const api = {
     apiRequest<{ share_id: string; url: string }>(`/api/v1/chats/${id}/share`, { method: 'POST' }),
   cloneChat: (id: string) =>
     apiRequest<ChatSummary>(`/api/v1/chats/${id}/clone`, { method: 'POST' }),
+  generateChatTitle: (id: string) =>
+    apiRequest<ChatSummary>(`/api/v1/chats/${id}/generate-title`, { method: 'POST' }),
+  regenerateChatTitles: (limit = 40) =>
+    apiRequest<{ updated: number; chats: ChatSummary[] }>(
+      `/api/v1/chats/regenerate-titles?limit=${limit}`,
+      { method: 'POST' }
+    ),
   getSharedChat: (shareId: string) =>
     apiRequest<{ id: string; title: string; messages: ChatMessageItem[]; created_at: number }>(
       `/api/v1/chats/shared/${shareId}`
@@ -1034,7 +1603,107 @@ export const api = {
     fd.append('file', file);
     return apiRequest<UploadedFileItem>('/api/v1/files/upload', { method: 'POST', body: fd });
   },
-  listKnowledge: () => apiRequest<KnowledgeBaseItem[]>('/api/v1/knowledge/'),
+  previewFile: (fileId: string, opts?: { sheet?: string; innerPath?: string }) => {
+    const qs = new URLSearchParams();
+    if (opts?.sheet) qs.set('sheet', opts.sheet);
+    if (opts?.innerPath) qs.set('inner_path', opts.innerPath);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<FilePreviewPayload>(`/api/v1/files/${encodeURIComponent(fileId)}/preview${suffix}`);
+  },
+  listKnowledge: (source?: 'local' | 'external') =>
+    apiRequest<KnowledgeBaseItem[]>(
+      source ? `/api/v1/knowledge/?source=${encodeURIComponent(source)}` : '/api/v1/knowledge/'
+    ),
+  listExternalKnowledgeConnections: () =>
+    apiRequest<{ items: ExternalKnowledgeConnection[]; total: number }>(
+      '/api/v1/knowledge/external/connections'
+    ),
+  updateExternalKnowledgeConnection: (
+    connId: string,
+    payload: {
+      name: string;
+      provider: string;
+      endpoint: string;
+      auth_config?: Record<string, string> | null;
+      config?: Record<string, unknown>;
+      capabilities?: Record<string, unknown>;
+      enabled: boolean;
+    }
+  ) =>
+    apiRequest<ExternalKnowledgeConnection>(
+      `/api/v1/knowledge/external/connections/${encodeURIComponent(connId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
+  deleteExternalKnowledgeConnection: (connId: string) =>
+    apiRequest<{ status: string }>(
+      `/api/v1/knowledge/external/connections/${encodeURIComponent(connId)}`,
+      { method: 'DELETE' }
+    ),
+  testExternalKnowledgeSource: (payload: {
+    connection_id?: string | null;
+    connection: {
+      name: string;
+      provider: string;
+      endpoint: string;
+      auth_config?: Record<string, string> | null;
+      config?: Record<string, unknown>;
+      capabilities?: Record<string, unknown>;
+      enabled?: boolean;
+    };
+    source: ExternalKnowledgeSourceConfig;
+    query: string;
+    count?: number;
+  }) =>
+    apiRequest<ExternalRetrievalTestResult>('/api/v1/knowledge/external/source/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createExternalKnowledgeSource: (payload: {
+    name: string;
+    description?: string;
+    connection_id?: string | null;
+    connection?: {
+      name: string;
+      provider: string;
+      endpoint: string;
+      auth_config?: Record<string, string> | null;
+      config?: Record<string, unknown>;
+      capabilities?: Record<string, unknown>;
+      enabled?: boolean;
+    };
+    source: ExternalKnowledgeSourceConfig;
+    access_grants?: AccessGrant[];
+    test_query: string;
+    test_count?: number;
+  }) =>
+    apiRequest<KnowledgeBaseItem>('/api/v1/knowledge/external/source/create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateExternalKnowledgeSource: (
+    kbId: string,
+    payload: {
+      name: string;
+      description?: string;
+      connection: {
+        name: string;
+        provider: string;
+        endpoint: string;
+        auth_config?: Record<string, string> | null;
+        config?: Record<string, unknown>;
+        capabilities?: Record<string, unknown>;
+        enabled?: boolean;
+      };
+      source: ExternalKnowledgeSourceConfig;
+      access_grants?: AccessGrant[];
+      test_query: string;
+      test_count?: number;
+    }
+  ) =>
+    apiRequest<KnowledgeBaseItem>(
+      `/api/v1/knowledge/external/source/${encodeURIComponent(kbId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
   createKnowledge: (payload: {
     name: string;
     description?: string;
@@ -1121,10 +1790,15 @@ export const api = {
       method: 'DELETE',
     }),
   queryKnowledge: (kbId: string, query: string, top_k = 5) =>
-    apiRequest<{ query: string; results: { filename: string; content: string; score: number }[] }>(
-      `/api/v1/knowledge/${kbId}/query`,
-      { method: 'POST', body: JSON.stringify({ query, top_k }) }
-    ),
+    apiRequest<{
+      query: string;
+      results: ExternalRetrievalHit[];
+      latency_ms?: number;
+      external?: boolean;
+    }>(`/api/v1/knowledge/${kbId}/query`, {
+      method: 'POST',
+      body: JSON.stringify({ query, top_k }),
+    }),
   deleteKnowledge: (kbId: string) =>
     apiRequest<{ status: string }>(`/api/v1/knowledge/${kbId}`, { method: 'DELETE' }),
   webSearch: (query: string, engine?: 'tavily' | 'searxng') =>
@@ -1135,6 +1809,11 @@ export const api = {
 
   // Extensions: MCP, Tools, Functions, Skills, Prompts, Memories
   listMcpServers: () => apiRequest<McpServerItem[]>('/api/v1/extensions/mcp'),
+  resolveToolApproval: (approvalId: string, action: 'approve' | 'approve_all' | 'reject') =>
+    apiRequest<{ status: string; approval_id: string; action: string }>(
+      `/api/v1/chats/tool-approvals/${encodeURIComponent(approvalId)}`,
+      { method: 'POST', body: JSON.stringify({ action }) }
+    ),
   testMcpConnection: (payload: {
     url: string;
     auth_type?: string;
@@ -1153,6 +1832,7 @@ export const api = {
     auth_token?: string;
     headers?: Record<string, string>;
     require_approval?: boolean;
+    access_grants?: AccessGrant[];
   }) =>
     apiRequest<McpServerItem>('/api/v1/extensions/mcp', {
       method: 'POST',
@@ -1247,10 +1927,19 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ access_grants }),
     }),
-  executeTool: (id: string, method: string, args: Record<string, unknown>) =>
+  executeTool: (
+    id: string,
+    method: string,
+    args: Record<string, unknown>,
+    fileIds?: string[]
+  ) =>
     apiRequest<{ output: unknown }>(`/api/v1/extensions/tools/${id}/execute`, {
       method: 'POST',
-      body: JSON.stringify({ method, arguments: args }),
+      body: JSON.stringify({
+        method,
+        arguments: args,
+        ...(fileIds && fileIds.length > 0 ? { file_ids: fileIds } : {}),
+      }),
     }),
   deleteTool: (id: string) =>
     apiRequest<{ status: string }>(`/api/v1/extensions/tools/${id}`, { method: 'DELETE' }),
@@ -1584,6 +2273,136 @@ export const api = {
   getPersonalUsage: (days = 365) =>
     apiRequest<PersonalUsageOverview>(`/api/v1/analytics/me?days=${days}`),
   getAnalyticsOverview: () => apiRequest<AnalyticsOverview>('/api/v1/analytics/overview'),
+  getAnalyticsSummary: (params: {
+    start_date?: number | null;
+    end_date?: number | null;
+    group_id?: string | null;
+    source?: AnalyticsSource;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.group_id) q.set('group_id', params.group_id);
+    if (params.source) q.set('source', params.source);
+    return apiRequest<AnalyticsSummaryResponse>(`/api/v1/analytics/summary?${q.toString()}`);
+  },
+  getAnalyticsModels: (params: {
+    start_date?: number | null;
+    end_date?: number | null;
+    group_id?: string | null;
+    source?: AnalyticsSource;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.group_id) q.set('group_id', params.group_id);
+    if (params.source) q.set('source', params.source);
+    return apiRequest<{ models: AnalyticsModelEntry[] }>(`/api/v1/analytics/models?${q.toString()}`);
+  },
+  getAnalyticsUsers: (params: {
+    start_date?: number | null;
+    end_date?: number | null;
+    limit?: number;
+    group_id?: string | null;
+    metric?: 'messages' | 'tokens';
+    source?: AnalyticsSource;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.limit != null) q.set('limit', String(params.limit));
+    if (params.group_id) q.set('group_id', params.group_id);
+    if (params.metric) q.set('metric', params.metric);
+    if (params.source) q.set('source', params.source);
+    return apiRequest<{ users: AnalyticsUserEntry[] }>(`/api/v1/analytics/users?${q.toString()}`);
+  },
+  getAnalyticsDaily: (params: {
+    start_date?: number | null;
+    end_date?: number | null;
+    granularity?: AnalyticsGranularity;
+    group_id?: string | null;
+    metric?: 'messages' | 'tokens';
+    source?: AnalyticsSource;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.granularity) q.set('granularity', params.granularity);
+    if (params.group_id) q.set('group_id', params.group_id);
+    if (params.metric) q.set('metric', params.metric);
+    if (params.source) q.set('source', params.source);
+    return apiRequest<{ data: AnalyticsDailyBucket[] }>(`/api/v1/analytics/daily?${q.toString()}`);
+  },
+  getAnalyticsModelUsers: (
+    modelId: string,
+    params: {
+      start_date?: number | null;
+      end_date?: number | null;
+      group_id?: string | null;
+      source?: AnalyticsSource;
+      metric?: 'messages' | 'tokens';
+    }
+  ) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.group_id) q.set('group_id', params.group_id);
+    if (params.source) q.set('source', params.source);
+    if (params.metric) q.set('metric', params.metric);
+    return apiRequest<AnalyticsModelUsersResponse>(
+      `/api/v1/analytics/models/${encodeURIComponent(modelId)}/users?${q.toString()}`
+    );
+  },
+  getAnalyticsUserModels: (
+    userId: string | null,
+    params: {
+      start_date?: number | null;
+      end_date?: number | null;
+      source?: AnalyticsSource;
+      metric?: 'messages' | 'tokens';
+    }
+  ) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.source) q.set('source', params.source);
+    if (params.metric) q.set('metric', params.metric);
+    const uid = userId ? encodeURIComponent(userId) : '__anonymous__';
+    return apiRequest<AnalyticsUserModelsResponse>(
+      `/api/v1/analytics/users/${uid}/models?${q.toString()}`
+    );
+  },
+  getAnalyticsSessions: (params: {
+    start_date?: number | null;
+    end_date?: number | null;
+    group_id?: string | null;
+    query?: string;
+    model_id?: string;
+    order_by?: string;
+    direction?: 'asc' | 'desc';
+    token_min?: number | null;
+    token_max?: number | null;
+    skip?: number;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.start_date != null) q.set('start_date', String(params.start_date));
+    if (params.end_date != null) q.set('end_date', String(params.end_date));
+    if (params.group_id) q.set('group_id', params.group_id);
+    if (params.query) q.set('query', params.query);
+    if (params.model_id) q.set('model_id', params.model_id);
+    if (params.order_by) q.set('order_by', params.order_by);
+    if (params.direction) q.set('direction', params.direction);
+    if (params.token_min != null) q.set('token_min', String(params.token_min));
+    if (params.token_max != null) q.set('token_max', String(params.token_max));
+    if (params.skip != null) q.set('skip', String(params.skip));
+    if (params.limit != null) q.set('limit', String(params.limit));
+    return apiRequest<AnalyticsSessionsResponse>(`/api/v1/analytics/sessions?${q.toString()}`);
+  },
+  getAnalyticsSessionDetail: (chatId: string) =>
+    apiRequest<AnalyticsSessionDetailResponse>(
+      `/api/v1/analytics/sessions/${encodeURIComponent(chatId)}`
+    ),
   getSystemSettings: () => apiRequest<Record<string, Record<string, unknown>>>('/api/v1/settings/'),
   updateSystemSetting: (section: string, payload: Record<string, unknown>) =>
     apiRequest<Record<string, unknown>>(`/api/v1/settings/${section}`, {

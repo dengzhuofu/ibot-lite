@@ -1,49 +1,77 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ChevronDown,
   ChevronRight,
+  Database,
   Download,
+  ExternalLink,
   FileText,
   Folder,
   FolderPlus,
   Globe,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   RotateCcw,
   Save,
   Search,
   Settings,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { notifyUpdated } from '@/utils/notify';
-import { api, type AccessGrant, type KnowledgeDetail } from '@/api/client';
+import {
+  api,
+  type AccessGrant,
+  type ExternalRetrievalHit,
+  type KnowledgeDetail,
+} from '@/api/client';
 import { Modal } from '@/components/ui/Modal';
-import { PrimaryPillButton, SecondaryPillButton } from '@/components/ui/SettingPrimitives';
+import {
+  PillSelect,
+  PrimaryPillButton,
+  SecondaryPillButton,
+} from '@/components/ui/SettingPrimitives';
 import { AccessButton, AccessControlModal } from './AccessControlModal';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface KnowledgeDetailViewProps {
   kb: KnowledgeDetail;
   isZh: boolean;
+  isAdmin?: boolean;
   canShare: boolean;
   canSharePublic: boolean;
   onBack: () => void;
   onRefresh: () => Promise<void>;
+  onManageExternal?: () => void;
 }
+
+const PROVIDER_LABELS: Record<string, { label: string; badgeCls: string }> = {
+  qdrant: { label: 'Qdrant', badgeCls: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' },
+  milvus: { label: 'Milvus', badgeCls: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300' },
+  pgvector: { label: 'pgvector', badgeCls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+  custom_http: { label: 'Custom HTTP', badgeCls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
+};
 
 export function KnowledgeDetailView({
   kb,
   isZh,
+  isAdmin = false,
   canShare,
   canSharePublic,
   onBack,
   onRefresh,
+  onManageExternal,
 }: KnowledgeDetailViewProps) {
-  const writeAccess = kb.write_access !== false;
+  const isExternal = Boolean(kb.is_external);
+  const writeAccess = !isExternal && kb.write_access !== false;
+  const canManageExternal = isExternal && (isAdmin || kb.can_manage === true);
   const [currentDirId, setCurrentDirId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated' | 'name'>('updated');
@@ -81,17 +109,20 @@ export function KnowledgeDetailView({
   const [editChunkOverlap, setEditChunkOverlap] = useState(kb.chunk_overlap || 120);
   const [editMaxFiles, setEditMaxFiles] = useState(String((kb.meta?.max_file_count as number) || ''));
   const [editMaxSizeMb, setEditMaxSizeMb] = useState(String((kb.meta?.max_file_size as number) || ''));
-  const [editExternalUrl, setEditExternalUrl] = useState(String(kb.external_config?.endpoint || ''));
-  const [editExternalKey, setEditExternalKey] = useState(String(kb.external_config?.api_key || ''));
   const [accessOpen, setAccessOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [deleteFileTarget, setDeleteFileTarget] = useState<{ file_id: string; filename: string } | null>(null);
   const [deleteDirTarget, setDeleteDirTarget] = useState<{ id: string; name: string } | null>(null);
 
-  // RAG test
+  // RAG / External Retrieval Test
   const [ragQuery, setRagQuery] = useState('');
+  const [ragTopK, setRagTopK] = useState(5);
   const [ragLoading, setRagLoading] = useState(false);
-  const [ragHits, setRagHits] = useState<{ filename: string; content: string; score: number }[]>([]);
+  const [ragHits, setRagHits] = useState<ExternalRetrievalHit[]>([]);
+  const [ragLatencyMs, setRagLatencyMs] = useState<number | null>(null);
+  const [ragSearched, setRagSearched] = useState(false);
+  const [ragError, setRagError] = useState<string | null>(null);
+  const [expandedHitIdx, setExpandedHitIdx] = useState<number | null>(null);
 
   // Upload progress & dropzone
   const [uploading, setUploading] = useState(false);
@@ -118,8 +149,11 @@ export function KnowledgeDetailView({
     setEditChunkOverlap(kb.chunk_overlap || 120);
     setEditMaxFiles(String((kb.meta?.max_file_count as number) || ''));
     setEditMaxSizeMb(String((kb.meta?.max_file_size as number) || ''));
-    setEditExternalUrl(String(kb.external_config?.endpoint || ''));
-    setEditExternalKey(String(kb.external_config?.api_key || ''));
+    setRagHits([]);
+    setRagError(null);
+    setRagSearched(false);
+    setRagLatencyMs(null);
+    setExpandedHitIdx(null);
   }, [kb]);
 
   useEffect(() => {
@@ -288,15 +322,6 @@ export function KnowledgeDetailView({
         description: editDesc.trim(),
         chunk_size: editChunkSize,
         chunk_overlap: editChunkOverlap,
-        ...(kb.is_external
-          ? {
-              external_config: {
-                ...(kb.external_config || {}),
-                endpoint: editExternalUrl.trim(),
-                api_key: editExternalKey.trim(),
-              },
-            }
-          : {}),
         meta: nextMeta,
       });
       notifyUpdated(isZh, isZh ? '知识库设置已更新' : 'Knowledge settings updated');
@@ -340,15 +365,344 @@ export function KnowledgeDetailView({
     e.preventDefault();
     if (!ragQuery.trim()) return;
     setRagLoading(true);
+    setRagError(null);
+    setExpandedHitIdx(null);
     try {
-      const res = await api.queryKnowledge(kb.id, ragQuery.trim(), 5);
+      const res = await api.queryKnowledge(kb.id, ragQuery.trim(), ragTopK);
       setRagHits(res.results || []);
+      setRagLatencyMs(typeof res.latency_ms === 'number' ? res.latency_ms : null);
+      setRagSearched(true);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Query failed');
+      const msg = err instanceof Error ? err.message : 'Query failed';
+      setRagError(msg);
+      setRagHits([]);
+      setRagSearched(true);
+      toast.error(msg);
     } finally {
       setRagLoading(false);
     }
   };
+
+  if (isExternal) {
+    const extInfo = kb.external_info;
+    const providerKey = String(extInfo?.provider || 'qdrant').toLowerCase();
+    const providerMeta = PROVIDER_LABELS[providerKey] || {
+      label: providerKey,
+      badgeCls: 'bg-black/[0.06] text-gray-700 dark:bg-white/[0.1] dark:text-gray-200',
+    };
+    const isEnabled = extInfo?.enabled !== false;
+    const mappedSource = extInfo?.source?.name || (isZh ? '默认端点' : 'Default Endpoint');
+    const lastHealth = extInfo?.health;
+
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-4">
+        {/* Top Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex size-8 items-center justify-center rounded-full bg-black/[0.04] text-gray-600 transition hover:bg-black/[0.08] hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.12] dark:hover:text-white"
+            >
+              <ArrowLeft className="size-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="truncate text-[16px] font-semibold text-gray-900 dark:text-white">
+                  {kb.name}
+                </h2>
+                <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${providerMeta.badgeCls}`}>
+                  {providerMeta.label}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10.5px] text-gray-600 dark:bg-white/[0.08] dark:text-gray-300">
+                  <Lock className="size-2.5" />
+                  {isZh ? '只读' : 'Read Only'}
+                </span>
+                {!isEnabled && (
+                  <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                    {isZh ? '连接已停用' : 'Disabled'}
+                  </span>
+                )}
+              </div>
+              {kb.description && (
+                <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+                  {kb.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageExternal && (
+              <AccessButton
+                accessGrants={kb.access_grants || []}
+                isZh={isZh}
+                onClick={() => setAccessOpen(true)}
+              />
+            )}
+            {canManageExternal && onManageExternal && (
+              <SecondaryPillButton type="button" onClick={onManageExternal}>
+                <SlidersHorizontal className="size-3.5" />
+                <span>{isZh ? '管理连接配置' : 'Manage Connection'}</span>
+              </SecondaryPillButton>
+            )}
+          </div>
+        </div>
+
+        {!isEnabled && (
+          <div className="flex items-center gap-2.5 rounded-2xl bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>
+              {isZh
+                ? '管理员已停用此外部知识源连接。停用期间无法执行检索，启用后将立即恢复。'
+                : 'This external knowledge connection is currently disabled by an administrator.'}
+            </span>
+          </div>
+        )}
+
+        {/* Two-column Read-only Info + Live Retrieval Playground */}
+        <div className="grid min-h-[480px] flex-1 grid-cols-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+          {/* Left Metadata Panel */}
+          <div className="flex flex-col justify-between gap-4 rounded-2xl bg-[#f5f6f8] p-5 dark:bg-white/[0.035]">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-white text-[#0e385f] shadow-2xs dark:bg-white/[0.08] dark:text-[#84bdf0]">
+                  <Globe className="size-4.5" strokeWidth={1.7} />
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-gray-900 dark:text-gray-100">
+                    {isZh ? '外部数据源详情' : 'Connected Source'}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    <span
+                      className={`size-1.5 rounded-full ${
+                        isEnabled ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                    />
+                    <span>
+                      {isEnabled
+                        ? isZh
+                          ? '连接在线'
+                          : 'Connected'
+                        : isZh
+                          ? '已停用'
+                          : 'Disabled'}
+                    </span>
+                    {lastHealth?.ok && typeof lastHealth.latency_ms === 'number' && (
+                      <span>· {lastHealth.latency_ms}ms</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="divide-y divide-black/[0.05] rounded-xl bg-white px-3.5 text-xs dark:divide-white/[0.06] dark:bg-white/[0.04]">
+                <div className="py-2.5">
+                  <div className="text-[11px] text-gray-400">{isZh ? '数据源类型' : 'Provider'}</div>
+                  <div className="mt-0.5 font-medium text-gray-800 dark:text-gray-100">
+                    {providerMeta.label}
+                  </div>
+                </div>
+                <div className="py-2.5">
+                  <div className="text-[11px] text-gray-400">{isZh ? '映射集合 / 源' : 'Mapped Source'}</div>
+                  <div className="mt-0.5 break-all font-mono text-[11.5px] text-gray-800 dark:text-gray-100">
+                    {mappedSource}
+                  </div>
+                </div>
+                <div className="py-2.5">
+                  <div className="text-[11px] text-gray-400">{isZh ? '认证方式' : 'Auth Mode'}</div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-gray-700 dark:text-gray-200">
+                    <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      {isZh ? '管理员托管服务账号' : 'Admin-managed service account'}
+                    </span>
+                  </div>
+                </div>
+                {extInfo?.source?.config?.content_field && (
+                  <div className="py-2.5">
+                    <div className="text-[11px] text-gray-400">{isZh ? '正文映射字段' : 'Content Field'}</div>
+                    <div className="mt-0.5 font-mono text-[11.5px] text-gray-700 dark:text-gray-200">
+                      {extInfo.source.config.content_field}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-black/[0.03] p-3 text-[11.5px] leading-relaxed text-gray-500 dark:bg-white/[0.04] dark:text-gray-400">
+              {isZh
+                ? '此知识库实时检索已连接的外部数据源。你可以在对话中通过 # 引用或绑定到智能体，但无法上传、修改、删除、重置或导出其原始数据。'
+                : 'This knowledge base retrieves live from a connected source. You can cite it via # in Chat or attach it to Agents, but cannot upload, edit, delete, or reset its source data.'}
+            </div>
+          </div>
+
+          {/* Right Live Retrieval Playground */}
+          <div className="flex min-h-0 flex-col rounded-2xl bg-[#f5f6f8] p-5 dark:bg-white/[0.035]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[13px] font-medium text-gray-900 dark:text-gray-100">
+                  {isZh ? '在线召回测试' : 'Live Retrieval Test'}
+                </h3>
+                <p className="mt-0.5 text-[11.5px] text-gray-500 dark:text-gray-400">
+                  {isZh
+                    ? '向外部知识源发起实时检索，预览返回的文档片段、来源与得分'
+                    : 'Run a live query against this connected source to preview matched snippets.'}
+                </p>
+              </div>
+              {ragSearched && !ragError && (
+                <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+                  <span>
+                    {isZh ? `命中 ${ragHits.length} 条` : `${ragHits.length} result(s)`}
+                  </span>
+                  {ragLatencyMs !== null && <span>· {ragLatencyMs}ms</span>}
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleRagSearch} className="mt-3.5 flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-gray-400" />
+                <input
+                  value={ragQuery}
+                  onChange={(e) => setRagQuery(e.target.value)}
+                  disabled={!isEnabled}
+                  placeholder={
+                    isZh
+                      ? '输入测试问题验证实时召回效果...'
+                      : 'Ask this external knowledge source a test question...'
+                  }
+                  className="h-9 w-full rounded-xl bg-white pl-8.5 pr-3 text-xs text-gray-900 outline-none placeholder:text-gray-400 disabled:opacity-50 dark:bg-white/[0.06] dark:text-gray-100"
+                />
+              </div>
+              <PillSelect
+                variant="compact"
+                value={String(ragTopK)}
+                onChange={(v) => setRagTopK(Number(v) || 5)}
+                options={[
+                  { value: '3', label: 'Top 3' },
+                  { value: '5', label: 'Top 5' },
+                  { value: '10', label: 'Top 10' },
+                ]}
+              />
+              <PrimaryPillButton type="submit" disabled={ragLoading || !isEnabled || !ragQuery.trim()}>
+                {ragLoading && <Loader2 className="size-3.5 animate-spin" />}
+                <span>{ragLoading ? (isZh ? '检索中...' : 'Searching...') : isZh ? '测试检索' : 'Test'}</span>
+              </PrimaryPillButton>
+            </form>
+
+            <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+              {ragError ? (
+                <div className="flex items-start gap-2 rounded-xl bg-red-500/8 px-3.5 py-3 text-xs text-red-600 dark:text-red-400">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span className="leading-relaxed">{ragError}</span>
+                </div>
+              ) : ragHits.length > 0 ? (
+                <div className="divide-y divide-black/[0.05] rounded-2xl bg-white dark:divide-white/[0.06] dark:bg-white/[0.04]">
+                  {ragHits.map((h, i) => {
+                    const expanded = expandedHitIdx === i;
+                    const displayScore =
+                      h.distance !== undefined && h.distance !== null ? h.distance : h.score;
+                    return (
+                      <div key={i} className="p-3.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5 font-medium text-gray-900 dark:text-gray-100">
+                            <span className="rounded-md bg-[#0e385f]/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#0e385f] dark:bg-[#84bdf0]/15 dark:text-[#84bdf0]">
+                              #{i + 1}
+                            </span>
+                            <span className="truncate">{h.source || h.filename}</span>
+                            {h.page !== undefined && h.page !== null && (
+                              <span className="shrink-0 rounded-full bg-black/[0.05] px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-white/[0.08] dark:text-gray-400">
+                                p.{h.page}
+                              </span>
+                            )}
+                            {h.url && (
+                              <a
+                                href={h.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-normal text-sky-600 hover:underline dark:text-sky-400"
+                              >
+                                <ExternalLink className="size-3" />
+                              </a>
+                            )}
+                          </div>
+                          {typeof displayScore === 'number' && Number.isFinite(displayScore) && (
+                            <span className="shrink-0 font-mono text-[11px] text-gray-400">
+                              {displayScore.toFixed(3)}
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`mt-1.5 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-gray-600 dark:text-gray-300 ${
+                            expanded ? '' : 'line-clamp-4'
+                          }`}
+                        >
+                          {h.content}
+                        </p>
+                        {h.content.length > 220 && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedHitIdx(expanded ? null : i)}
+                            className="mt-1 text-[11px] text-[#0e385f] hover:underline dark:text-[#84bdf0]"
+                          >
+                            {expanded ? (isZh ? '收起' : 'Collapse') : (isZh ? '展开全文' : 'Show more')}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : ragSearched ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl bg-white/70 px-6 py-14 text-center dark:bg-white/[0.02]">
+                  <Database className="size-5 text-gray-300 dark:text-gray-600" />
+                  <div className="mt-2 text-xs font-medium text-gray-600 dark:text-gray-300">
+                    {isZh ? '未命中相关文档' : 'No matching documents found'}
+                  </div>
+                  <p className="mt-1 text-[11.5px] text-gray-400">
+                    {isZh
+                      ? '请尝试更换关键词，或确认外部向量库与当前 RAG Embedding 模型一致。'
+                      : 'Try different keywords or verify the embedding model matches the remote collection.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-2xl bg-white/70 px-6 py-16 text-center dark:bg-white/[0.02]">
+                  <Search className="size-5 text-gray-300 dark:text-gray-600" />
+                  <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    {isZh
+                      ? '输入关键词开始测试外部知识源的实时检索结果'
+                      : 'Enter a query above to preview live retrieval results'}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <AccessControlModal
+          open={accessOpen}
+          onClose={() => setAccessOpen(false)}
+          title={`${isZh ? '外部知识库权限（只读）' : 'External Knowledge Access (Read-Only)'} · ${kb.name}`}
+          accessGrants={kb.access_grants || []}
+          allowWriteRole={false}
+          allowPublicWrite={false}
+          onChange={async (next: AccessGrant[]) => {
+            try {
+              await api.updateKnowledgeAccess(
+                kb.id,
+                next.filter((g) => g.permission === 'read')
+              );
+              notifyUpdated(isZh, isZh ? '知识库权限已更新' : 'Knowledge permissions updated');
+              await onRefresh();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Failed');
+            }
+          }}
+          share={canShare}
+          sharePublic={canSharePublic}
+          isZh={isZh}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -530,14 +884,14 @@ export function KnowledgeDetailView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isZh ? '搜索知识库文件...' : 'Search collection...'}
-                className="h-8 w-full rounded-xl bg-white pl-8 pr-3 text-xs ring-1 ring-black/[0.06] outline-none"
+                className="h-8 w-full rounded-xl bg-white pl-8 pr-3 text-xs shadow-2xs outline-none dark:bg-white/[0.06]"
               />
             </div>
             <button
               type="button"
               onClick={() => setSortBy((s) => (s === 'updated' ? 'name' : 'updated'))}
               title={isZh ? '切换排序' : 'Toggle sort'}
-              className="h-8 shrink-0 rounded-xl bg-white px-2.5 text-[11px] text-gray-600 ring-1 ring-black/[0.06] hover:text-gray-900"
+              className="h-8 shrink-0 rounded-xl bg-white px-2.5 text-[11px] text-gray-600 shadow-2xs hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300"
             >
               {sortBy === 'updated' ? (isZh ? '时间' : 'Time') : isZh ? '名称' : 'Name'}
             </button>
@@ -546,7 +900,7 @@ export function KnowledgeDetailView({
                 type="button"
                 onClick={() => setNewDirOpen(true)}
                 title={isZh ? '新建目录' : 'New directory'}
-                className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-white text-gray-600 ring-1 ring-black/[0.06] hover:text-gray-900"
+                className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-white text-gray-600 shadow-2xs hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300"
               >
                 <FolderPlus className="size-3.5" />
               </button>
@@ -813,7 +1167,7 @@ export function KnowledgeDetailView({
               )}
 
               {/* RAG Retrieval Test Bar */}
-              <div className="mt-4 rounded-2xl border border-black/[0.06] bg-gray-50/70 p-4">
+              <div className="mt-4 rounded-2xl bg-[#f5f6f8] p-4 dark:bg-white/[0.04]">
                 <form onSubmit={handleRagSearch} className="flex items-center gap-2">
                   <Search className="size-4 shrink-0 text-gray-400" />
                   <input
@@ -829,7 +1183,7 @@ export function KnowledgeDetailView({
                 {ragHits.length > 0 && (
                   <div className="mt-3 max-h-44 space-y-2 overflow-y-auto">
                     {ragHits.map((h, i) => (
-                      <div key={i} className="rounded-xl bg-white p-2.5 text-xs ring-1 ring-black/[0.05]">
+                      <div key={i} className="rounded-xl bg-white p-2.5 text-xs shadow-2xs dark:bg-gray-900">
                         <div className="flex items-center justify-between text-[11px] font-medium text-[#0e385f]">
                           <span>{h.filename}</span>
                           <span>score: {h.score.toFixed(3)}</span>
@@ -1001,28 +1355,6 @@ export function KnowledgeDetailView({
               />
             </label>
           </div>
-          {kb.is_external && (
-            <div className="space-y-2 rounded-xl bg-black/[0.03] p-3 dark:bg-white/[0.04]">
-              <div className="text-xs font-normal text-gray-600 dark:text-gray-300">
-                {isZh ? '外部知识源连接配置' : 'External Knowledge Endpoint'}
-              </div>
-              <input
-                value={editExternalUrl}
-                onChange={(e) => setEditExternalUrl(e.target.value)}
-                onBlur={() => void handleSaveSettings()}
-                placeholder="https://external-kb.company.com/api/query"
-                className="h-8 w-full rounded-lg bg-white px-3 text-xs outline-none dark:bg-white/[0.06]"
-              />
-              <input
-                type="password"
-                value={editExternalKey}
-                onChange={(e) => setEditExternalKey(e.target.value)}
-                onBlur={() => void handleSaveSettings()}
-                placeholder="API Key / Bearer Token"
-                className="h-8 w-full rounded-lg bg-white px-3 text-xs outline-none dark:bg-white/[0.06]"
-              />
-            </div>
-          )}
           <div className="flex items-center justify-between gap-2 pt-2">
             <span className="text-[11px] text-gray-400">
               {isZh ? '修改后失焦自动保存' : 'Changes auto-save on blur'}

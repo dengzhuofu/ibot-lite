@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,7 @@ from app.models.auth import SystemConfig, User
 from app.models.base import epoch_now
 from app.models.knowledge import FileRecord
 from app.retrieval.loaders.parser import extract_text_async
+from app.services.file_preview import build_bytes_preview
 
 router = APIRouter()
 
@@ -103,6 +105,43 @@ async def upload_file(
     db.add(rec)
     await db.commit()
     return _serialize_file(rec)
+
+
+@router.get("/{file_id}/preview")
+async def preview_file(
+    file_id: str,
+    sheet: str | None = Query(default=None),
+    inner_path: str | None = Query(default=None),
+    user: User = Depends(get_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rec = (await db.execute(select(FileRecord).where(FileRecord.id == file_id))).scalar_one_or_none()
+    if rec is None:
+        raise HTTPException(status_code=404, detail="File not found.")
+    if user.role != "admin" and rec.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied.")
+    p = Path(rec.storage_path)
+    if not p.is_file():
+        candidate = Path(get_settings().upload_dir) / p.name
+        if candidate.is_file():
+            p = candidate
+        else:
+            raise HTTPException(status_code=404, detail="Stored file missing on disk.")
+    try:
+        raw = await asyncio.to_thread(p.read_bytes)
+        return await asyncio.to_thread(
+            build_bytes_preview,
+            raw,
+            rec.filename,
+            content_type=rec.content_type or "",
+            sheet=sheet,
+            inner_path=inner_path,
+            download_url=f"/api/v1/files/{rec.id}/download",
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Preview failed: {exc}") from exc
 
 
 @router.get("/{file_id}/download")

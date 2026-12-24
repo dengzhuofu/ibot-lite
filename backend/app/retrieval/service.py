@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import re
+from itertools import zip_longest
 from typing import Any
 
 import httpx
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.auth import SystemConfig
 from app.models.knowledge import FileRecord, KnowledgeBase, KnowledgeFile
 from app.retrieval.embeddings import embed_texts
+from app.retrieval.external import retrieve_external_knowledge
 from app.retrieval.loaders.parser import split_text_chunks
 from app.retrieval.vectors.factory import get_vector_backend
 
@@ -37,20 +39,10 @@ async def _get_rag_settings(db: AsyncSession) -> dict[str, Any]:
     return dict(row.value) if row and isinstance(row.value, dict) else {}
 
 
-async def _get_global_external_sources(db: AsyncSession) -> list[dict[str, Any]]:
-    row = (
-        await db.execute(select(SystemConfig).where(SystemConfig.key == "integrations_settings"))
-    ).scalar_one_or_none()
-    if not row or not isinstance(row.value, dict):
-        return []
-    sources = row.value.get("external_knowledge_sources")
-    return [s for s in sources if isinstance(s, dict) and s.get("enabled") and s.get("endpoint")] if isinstance(sources, list) else []
-
-
 def _resolve_embedding_model(kb: KnowledgeBase | None, rag_cfg: dict[str, Any]) -> str:
     global_model = str(rag_cfg.get("embedding_model") or "").strip()
     kb_model = str(kb.embedding_model or "").strip() if kb else ""
-    if kb_model and kb_model != "local-384":
+    if kb_model and kb_model not in ("local-384", "external"):
         return kb_model
     if global_model:
         return global_model
@@ -87,6 +79,7 @@ async def ingest_file_into_kb(
     target_dim = 384 if kb.vector_db == "pgvector" else None
     engine = "local" if rag_cfg.get("bypass_embedding") else str(rag_cfg.get("embedding_engine") or "openai")
     model = "local-384" if rag_cfg.get("bypass_embedding") else _resolve_embedding_model(kb, rag_cfg)
+    content_prefix = str(rag_cfg.get("embedding_content_prefix") or "")
 
     vectors = await embed_texts(
         pieces,
@@ -97,6 +90,7 @@ async def ingest_file_into_kb(
         model=model,
         batch_size=int(rag_cfg.get("embedding_batch_size") or 16),
         concurrent_requests=int(rag_cfg.get("embedding_concurrent_requests") or 4),
+        prefix=content_prefix,
     )
     chunks = [
         {
@@ -162,8 +156,8 @@ async def _load_full_context_hits(
     kbs: list[KnowledgeBase],
     max_total_chars: int = 60000,
 ) -> list[dict[str, Any]]:
-    """Full-context mode: inject full extracted document text from attached KBs."""
-    kb_ids = [k.id for k in kbs if not k.is_external]
+    """Full-context mode: inject full extracted document text from internal KBs only."""
+    kb_ids = [k.id for k in kbs if not k.is_external and (k.meta or {}).get("source") != "external"]
     if not kb_ids:
         return []
     kb_map = {k.id: k for k in kbs}
@@ -196,9 +190,28 @@ async def _load_full_context_hits(
                 "filename": filename,
                 "content": snippet,
                 "score": 1.0,
+                "external": False,
             }
         )
     return hits
+
+
+def _interleave_by_rank(groups: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
+    """Merge multi-source hit lists by rank so incompatible distance/similarity scales stay balanced."""
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in zip_longest(*groups):
+        for item in row:
+            if not item:
+                continue
+            content_key = (item.get("content") or "").strip()
+            if not content_key or content_key in seen:
+                continue
+            seen.add(content_key)
+            merged.append(item)
+            if len(merged) >= limit:
+                return merged
+    return merged
 
 
 async def search_knowledge_bases(
@@ -206,8 +219,9 @@ async def search_knowledge_bases(
     knowledge_ids: list[str],
     query: str,
     top_k: int | None = None,
+    user_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Full RAG search honoring top_k, full_context_mode, hybrid_search, reranker, and threshold."""
+    """Full RAG search honoring top_k, full_context_mode, hybrid_search, reranker, threshold, and external KBs."""
     if not knowledge_ids or not query.strip():
         return []
 
@@ -221,92 +235,100 @@ async def search_knowledge_bases(
     if not kbs:
         return []
 
-    # 1. Full Context Mode bypasses chunk retrieval for internal KBs
-    if bool(rag_cfg.get("full_context_mode", False)):
-        full_hits = await _load_full_context_hits(db, list(kbs))
-        if full_hits:
-            return full_hits
-
     kb_map = {k.id: k for k in kbs}
-    candidates: list[dict[str, Any]] = []
+    external_kbs = [k for k in kbs if k.is_external or (k.meta or {}).get("source") == "external"]
+    internal_kbs = [k for k in kbs if k not in external_kbs]
 
-    # Group internal KBs by vector_db type
-    by_backend: dict[str, list[KnowledgeBase]] = {}
-    for kb in kbs:
-        if kb.is_external and kb.external_config.get("endpoint"):
-            try:
-                headers = {"Content-Type": "application/json"}
-                if kb.external_config.get("api_key"):
-                    headers["Authorization"] = f"Bearer {kb.external_config['api_key']}"
-                async with httpx.AsyncClient(timeout=15.0) as client:
-                    resp = await client.post(
-                        kb.external_config["endpoint"],
-                        headers=headers,
-                        json={"query": query, "top_k": effective_top_k, "k": effective_top_k},
-                    )
-                    resp.raise_for_status()
-                    data = resp.json()
-                    for item in data.get("results") or data.get("documents") or []:
-                        candidates.append(
-                            {
-                                "knowledge_id": kb.id,
-                                "knowledge_name": kb.name,
-                                "filename": item.get("title") or item.get("filename") or kb.name,
-                                "content": item.get("content") or item.get("text") or "",
-                                "score": float(item.get("score", 0.5)),
-                            }
-                        )
-            except Exception as exc:
-                log.warning("External KB %s failed: %s", kb.name, exc)
-        else:
-            by_backend.setdefault(kb.vector_db, []).append(kb)
-
-    # 2. Query each internal vector backend with properly matched dimensions & engine
-    engine = "local" if rag_cfg.get("bypass_embedding") else str(rag_cfg.get("embedding_engine") or "openai")
-    for backend_name, group_kbs in by_backend.items():
-        target_dim = 384 if backend_name == "pgvector" else None
-        model = "local-384" if rag_cfg.get("bypass_embedding") else _resolve_embedding_model(group_kbs[0], rag_cfg)
-        query_vec = (
-            await embed_texts(
-                [query],
-                dim=target_dim,
-                engine=engine,
-                api_base=rag_cfg.get("embedding_api_base"),
-                api_key=rag_cfg.get("embedding_api_key"),
-                model=model,
+    # 1. Retrieve from external KBs via native vector/HTTP providers (never bypassed by full_context_mode)
+    external_hit_groups: list[list[dict[str, Any]]] = []
+    for kb in external_kbs:
+        try:
+            res = await retrieve_external_knowledge(
+                db,
+                kb,
+                queries=[query.strip()],
+                count=effective_top_k,
+                user_id=user_id,
             )
-        )[0]
-        backend = get_vector_backend(backend_name, rag_cfg)
-        fetch_k = effective_top_k * 2 if (rag_cfg.get("hybrid_search") or rag_cfg.get("reranking_engine")) else effective_top_k
-        hits = await backend.query(db, [k.id for k in group_kbs], query_vec, query, top_k=fetch_k)
-        for h in hits:
-            kb = kb_map.get(h["knowledge_id"])
-            h["knowledge_name"] = kb.name if kb else ""
-            h["filename"] = (h.get("metadata") or {}).get("filename", "")
-            candidates.append(h)
+            hits = res.get("hits") or []
+            if hits:
+                external_hit_groups.append(hits)
+        except Exception as exc:
+            log.warning("External KB %s (%s) retrieval failed: %s", kb.name, kb.id, exc)
 
-    if not candidates:
+    # 2. Retrieve from internal KBs (full-context mode OR vector + hybrid search)
+    internal_candidates: list[dict[str, Any]] = []
+    if internal_kbs:
+        if bool(rag_cfg.get("full_context_mode", False)):
+            internal_candidates = await _load_full_context_hits(db, internal_kbs)
+        else:
+            by_backend: dict[str, list[KnowledgeBase]] = {}
+            for kb in internal_kbs:
+                by_backend.setdefault(kb.vector_db, []).append(kb)
+
+            engine = "local" if rag_cfg.get("bypass_embedding") else str(rag_cfg.get("embedding_engine") or "openai")
+            query_prefix = str(rag_cfg.get("embedding_query_prefix") or "")
+            for backend_name, group_kbs in by_backend.items():
+                target_dim = 384 if backend_name == "pgvector" else None
+                model = "local-384" if rag_cfg.get("bypass_embedding") else _resolve_embedding_model(group_kbs[0], rag_cfg)
+                query_vec = (
+                    await embed_texts(
+                        [query],
+                        dim=target_dim,
+                        engine=engine,
+                        api_base=rag_cfg.get("embedding_api_base"),
+                        api_key=rag_cfg.get("embedding_api_key"),
+                        model=model,
+                        prefix=query_prefix,
+                    )
+                )[0]
+                backend = get_vector_backend(backend_name, rag_cfg)
+                fetch_k = effective_top_k * 2 if (rag_cfg.get("hybrid_search") or rag_cfg.get("reranking_engine")) else effective_top_k
+                hits = await backend.query(db, [k.id for k in group_kbs], query_vec, query, top_k=fetch_k)
+                for h in hits:
+                    kb = kb_map.get(h["knowledge_id"])
+                    h["knowledge_name"] = kb.name if kb else ""
+                    h["filename"] = (h.get("metadata") or {}).get("filename", "")
+                    h["external"] = False
+                    internal_candidates.append(h)
+
+            if internal_candidates and bool(rag_cfg.get("hybrid_search", False)):
+                corpus_tokens = [_tokenize_for_bm25(c["content"]) for c in internal_candidates]
+                bm25 = BM25Okapi(corpus_tokens)
+                bm25_scores = bm25.get_scores(_tokenize_for_bm25(query))
+                max_bm25 = max(bm25_scores) if len(bm25_scores) and max(bm25_scores) > 0 else 1.0
+                for c, b_score in zip(internal_candidates, bm25_scores):
+                    vec_score = float(c.get("score", 0.0))
+                    c["score"] = 0.7 * vec_score + 0.3 * (float(b_score) / max_bm25)
+
+            internal_candidates.sort(key=lambda x: float(x.get("score", 0.0)), reverse=True)
+
+            threshold = float(rag_cfg.get("relevance_threshold") or 0.0)
+            if threshold > 0.0 and str(rag_cfg.get("reranking_engine") or "").strip().lower() != "external":
+                internal_candidates = [c for c in internal_candidates if float(c.get("score", 0.0)) >= threshold]
+
+    # 3. Combine internal and external candidates cleanly
+    if not internal_candidates and not external_hit_groups:
         return []
 
-    # 3. Optional Hybrid BM25 + Vector score fusion (Chinese + English aware)
-    if bool(rag_cfg.get("hybrid_search", False)):
-        corpus_tokens = [_tokenize_for_bm25(c["content"]) for c in candidates]
-        bm25 = BM25Okapi(corpus_tokens)
-        bm25_scores = bm25.get_scores(_tokenize_for_bm25(query))
-        max_bm25 = max(bm25_scores) if len(bm25_scores) and max(bm25_scores) > 0 else 1.0
-        for c, b_score in zip(candidates, bm25_scores):
-            vec_score = float(c.get("score", 0.0))
-            c["score"] = 0.7 * vec_score + 0.3 * (float(b_score) / max_bm25)
+    use_reranker = str(rag_cfg.get("reranking_engine") or "").strip().lower() == "external"
+    if use_reranker:
+        combined: list[dict[str, Any]] = list(internal_candidates)
+        for grp in external_hit_groups:
+            combined.extend(grp)
+        combined = await _apply_external_reranker(combined, query, rag_cfg, effective_top_k)
+        threshold = float(rag_cfg.get("relevance_threshold") or 0.0)
+        if threshold > 0.0:
+            combined = [c for c in combined if float(c.get("score", 0.0)) >= threshold]
+        return combined[:effective_top_k]
 
-    candidates.sort(key=lambda x: float(x.get("score", 0.0)), reverse=True)
+    # Full context internal hits should stay intact alongside external hits
+    if bool(rag_cfg.get("full_context_mode", False)) and internal_candidates:
+        ext_merged = _interleave_by_rank(external_hit_groups, effective_top_k) if external_hit_groups else []
+        return internal_candidates + ext_merged
 
-    # 4. Optional External Reranker API (/rerank)
-    if str(rag_cfg.get("reranking_engine") or "").strip().lower() == "external":
-        candidates = await _apply_external_reranker(candidates, query, rag_cfg, effective_top_k)
-
-    # 5. Relevance Threshold Filtering
-    threshold = float(rag_cfg.get("relevance_threshold") or 0.0)
-    if threshold > 0.0:
-        candidates = [c for c in candidates if float(c.get("score", 0.0)) >= threshold]
-
-    return candidates[:effective_top_k]
+    groups: list[list[dict[str, Any]]] = []
+    if internal_candidates:
+        groups.append(internal_candidates)
+    groups.extend(external_hit_groups)
+    return _interleave_by_rank(groups, effective_top_k)

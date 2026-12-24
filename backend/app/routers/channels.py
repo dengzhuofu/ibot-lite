@@ -16,6 +16,7 @@ from app.models.auth import User
 from app.models.base import epoch_now
 from app.models.collaboration import Channel, ChannelMember, ChannelMessage
 from app.services.chat_engine import complete_once
+from app.services.usage_metering import record_model_usage_log
 
 router = APIRouter()
 
@@ -229,7 +230,7 @@ async def post_channel_message(
             }
             for r in recent
         ]
-        reply_text, _ = await complete_once(db, body.model_id or "default", llm_msgs)
+        reply_text, channel_usage = await complete_once(db, body.model_id or "default", llm_msgs)
         ai_msg = ChannelMessage(
             channel_id=channel_id,
             user_id=None,
@@ -243,6 +244,14 @@ async def post_channel_message(
         )
         db.add(ai_msg)
         await db.commit()
+        await record_model_usage_log(
+            user_id=user.id,
+            model_id=body.model_id or "default",
+            chat_id=channel_id,
+            message_id=ai_msg.id,
+            source="channel",
+            usage=channel_usage,
+        )
         ai_reply_serialized = _serialize_message(ai_msg)
         await hub.broadcast(channel_id, {"type": "message", "message": ai_reply_serialized})
 

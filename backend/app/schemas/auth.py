@@ -108,10 +108,31 @@ class SessionItem(BaseModel):
     last_used_at: int
 
 
+class AdminUserCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=6, max_length=256)
+    role: Literal["admin", "user", "pending"] = "user"
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return _validate_email(v)
+
+
 class AdminUserUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    password: str | None = Field(default=None, min_length=6, max_length=256)
     role: Literal["admin", "user", "pending"] | None = None
     is_active: bool | None = None
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _validate_email(v)
 
 
 class GroupCreateRequest(BaseModel):
@@ -152,6 +173,12 @@ class AiTermsPayload(BaseModel):
     title_en: str = "iBot Enterprise AI Usage Terms"
     content_zh: str = ""
     content_en: str = ""
+    updated_at: int | None = None
+    bump_version: bool = False
+
+
+class AiTermsEnabledRequest(BaseModel):
+    enabled: bool
 
 
 class LoginLogItem(BaseModel):

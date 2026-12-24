@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 
@@ -25,7 +25,7 @@ export function SettingSection({
           )}
         </div>
       )}
-      <div className="overflow-hidden rounded-xl border border-black/[0.06] bg-white divide-y divide-black/[0.05] dark:border-white/[0.07] dark:bg-white/[0.02] dark:divide-white/[0.05]">
+      <div className="overflow-hidden rounded-xl bg-black/[0.025] divide-y divide-black/[0.045] dark:bg-white/[0.03] dark:divide-white/[0.05]">
         {children}
       </div>
     </div>
@@ -116,35 +116,45 @@ export function PillSelect({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number; maxWidth: number; flipUp: boolean }>({
-    top: 0,
-    left: 0,
-    minWidth: 160,
-    maxWidth: 360,
-    flipUp: false,
-  });
+  const [pos, setPos] = useState<{
+    top: number;
+    left: number;
+    minWidth: number;
+    maxWidth: number;
+    flipUp: boolean;
+  } | null>(null);
+
+  const computePos = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const flipUp = spaceBelow < 240 && rect.top > spaceBelow;
+    const desiredMin = Math.max(rect.width, variant === 'compact' ? 110 : 190);
+    const maxWidth = Math.min(420, window.innerWidth - 24);
+    const left = Math.max(
+      12,
+      Math.min(rect.left, window.innerWidth - Math.min(desiredMin, maxWidth) - 12)
+    );
+    return {
+      top: Math.round(flipUp ? rect.top - 6 : rect.bottom + 6),
+      left: Math.round(left),
+      minWidth: Math.min(desiredMin, maxWidth),
+      maxWidth,
+      flipUp,
+    };
+  }, [variant]);
 
   const selected = options.find((o) => o.value === value);
   const displayLabel = selected?.label ?? placeholder ?? options[0]?.label ?? '';
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    setPos(computePos());
+  }, [open, computePos]);
+
   useEffect(() => {
     if (!open) return;
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) {
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const flipUp = spaceBelow < 240 && rect.top > spaceBelow;
-      const desiredMin = Math.max(rect.width, variant === 'compact' ? 110 : 190);
-      const maxWidth = Math.min(420, window.innerWidth - 24);
-      const left = Math.max(12, Math.min(rect.left, window.innerWidth - Math.min(desiredMin, maxWidth) - 12));
-      setPos({
-        top: flipUp ? rect.top - 6 : rect.bottom + 6,
-        left,
-        minWidth: Math.min(desiredMin, maxWidth),
-        maxWidth,
-        flipUp,
-      });
-    }
-
+    const updatePos = () => setPos(computePos());
     const onDown = (e: MouseEvent) => {
       if (
         triggerRef.current?.contains(e.target as Node) ||
@@ -159,11 +169,25 @@ export function PillSelect({
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
     };
-  }, [open, variant]);
+  }, [open, computePos]);
+
+  const toggleOpen = () => {
+    if (disabled) return;
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setPos(computePos());
+    setOpen(true);
+  };
 
   const triggerClasses =
     variant === 'field'
@@ -180,7 +204,7 @@ export function PillSelect({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => !disabled && setOpen((o) => !o)}
+        onClick={toggleOpen}
         className={`${triggerClasses} ${className}`}
       >
         <span className={`truncate ${!selected && placeholder ? 'text-gray-400' : ''}`}>
@@ -192,6 +216,7 @@ export function PillSelect({
       </button>
 
       {open &&
+        pos &&
         createPortal(
           <div
             ref={menuRef}
@@ -226,7 +251,9 @@ export function PillSelect({
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-normal">{opt.label}</div>
+                    <div className={`font-normal ${opt.description ? 'truncate' : 'whitespace-nowrap'}`}>
+                      {opt.label}
+                    </div>
                     {opt.description && (
                       <div className="text-[11px] text-gray-500 dark:text-gray-400">
                         {opt.description}

@@ -42,9 +42,13 @@ interface SkillEditorProps {
   onPromoted?: (skill: SkillItem) => void;
 }
 
+const DEFAULT_SKILL_NAME = 'my-skill';
+const DEFAULT_SKILL_DESC =
+  'Step-by-step instructions for completing a repeatable enterprise task.';
+
 const DEFAULT_SKILL_TEMPLATE = `---
-name: my-skill
-description: Step-by-step instructions for completing a repeatable enterprise task.
+name: ${DEFAULT_SKILL_NAME}
+description: ${DEFAULT_SKILL_DESC}
 ---
 
 # Instructions
@@ -53,6 +57,56 @@ description: Step-by-step instructions for completing a repeatable enterprise ta
 2. Follow company formatting and compliance guidelines.
 3. Output a concise, structured deliverable.
 `;
+
+function slugifyCommand(val: string): string {
+  return val
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+function parseSkillFrontmatter(md: string): { name?: string; description?: string } {
+  const match = (md || '').match(/^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/);
+  if (!match) return {};
+  const lines = match[1].split(/\r?\n/);
+  const fields: Record<string, string> = {};
+  let currentKey: string | null = null;
+  let blockLines: string[] = [];
+
+  const flushBlock = () => {
+    if (currentKey && blockLines.length > 0) {
+      fields[currentKey] = blockLines.join(' ').replace(/\s+/g, ' ').trim();
+    }
+    currentKey = null;
+    blockLines = [];
+  };
+
+  for (const line of lines) {
+    if (currentKey && (/^\s+/.test(line) || line.trim() === '')) {
+      if (line.trim()) blockLines.push(line.trim());
+      continue;
+    }
+    flushBlock();
+    const kv = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const rawVal = kv[2].trim();
+    if (rawVal === '|' || rawVal === '>' || rawVal === '|-' || rawVal === '>-' || rawVal === '') {
+      currentKey = key;
+      blockLines = [];
+    } else {
+      fields[key] = rawVal.replace(/^["']|["']$/g, '').trim();
+    }
+  }
+  flushBlock();
+
+  return {
+    name: fields.name || undefined,
+    description: fields.description || undefined,
+  };
+}
 
 export function SkillEditor({
   initialSkill,
@@ -68,9 +122,11 @@ export function SkillEditor({
   const initMeta = (initialSkill?.meta || {}) as Record<string, unknown>;
 
   const [name, setName] = useState(initialSkill?.name || '');
+  const [nameTouched, setNameTouched] = useState(isEdit);
   const [command, setCommand] = useState(initialSkill?.command || '');
   const [cmdTouched, setCmdTouched] = useState(isEdit);
   const [description, setDescription] = useState(initialSkill?.description || '');
+  const [descTouched, setDescTouched] = useState(isEdit);
   const [content, setContent] = useState(initialSkill?.content || DEFAULT_SKILL_TEMPLATE);
   const [attachments, setAttachments] = useState<SkillAttachment[]>(
     () => (initialSkill?.attachments || []).map((a) => ({ ...a }))
@@ -123,27 +179,45 @@ export function SkillEditor({
     else onCancel();
   };
 
-  const handleNameChange = (val: string) => {
-    setName(val);
-    if (!cmdTouched) {
-      setCommand(
-        val
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-      );
+  const syncFromSkillMarkdown = (md: string) => {
+    const fm = parseSkillFrontmatter(md);
+    if (
+      fm.name &&
+      fm.name !== DEFAULT_SKILL_NAME &&
+      (!nameTouched || !name.trim())
+    ) {
+      setName(fm.name);
+      if (!isEdit && !cmdTouched) {
+        setCommand(slugifyCommand(fm.name));
+      }
+    }
+    if (
+      fm.description &&
+      fm.description !== DEFAULT_SKILL_DESC &&
+      (!descTouched || !description.trim())
+    ) {
+      setDescription(fm.description);
     }
   };
 
+  const handleNameChange = (val: string) => {
+    setNameTouched(Boolean(val.trim()));
+    setName(val);
+    if (!cmdTouched) {
+      setCommand(slugifyCommand(val));
+    }
+  };
+
+  const activeAttachment =
+    activePath === 'SKILL.md' ? null : attachments.find((a) => a.path === activePath) || null;
+  const activeIsBinary = activeAttachment?.encoding === 'base64';
   const activeContent =
-    activePath === 'SKILL.md'
-      ? content
-      : attachments.find((a) => a.path === activePath)?.content || '';
+    activePath === 'SKILL.md' ? content : activeAttachment?.content || '';
 
   const setActiveContent = (val: string) => {
     if (activePath === 'SKILL.md') {
       setContent(val);
+      syncFromSkillMarkdown(val);
     } else {
       setAttachments((prev) =>
         prev.map((a) =>
@@ -173,15 +247,41 @@ export function SkillEditor({
   const handleUploadAttachments = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const added: SkillAttachment[] = [];
+    const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
     for (const f of Array.from(files)) {
-      const text = await f.text();
+      const buf = await f.arrayBuffer();
+      const bytes = new Uint8Array(buf);
       const relPath = f.name;
-      if (relPath.toUpperCase() === 'SKILL.MD') {
-        setContent(text);
+      let isBinary = bytes.includes(0);
+      let decodedText = '';
+      if (!isBinary) {
+        try {
+          decodedText = utf8Decoder.decode(bytes);
+        } catch {
+          isBinary = true;
+        }
+      }
+      if (relPath.toUpperCase() === 'SKILL.MD' && !isBinary) {
+        setContent(decodedText);
+        syncFromSkillMarkdown(decodedText);
         continue;
       }
       if (!attachments.some((a) => a.path === relPath)) {
-        added.push({ path: relPath, content: text, size: text.length });
+        if (isBinary) {
+          let binStr = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            binStr += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          added.push({
+            path: relPath,
+            content: btoa(binStr),
+            encoding: 'base64',
+            size: bytes.length,
+          });
+        } else {
+          added.push({ path: relPath, content: decodedText, size: bytes.length });
+        }
       }
     }
     if (added.length > 0) {
@@ -349,7 +449,10 @@ export function SkillEditor({
         <input
           disabled={readOnly}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => {
+            setDescTouched(Boolean(e.target.value.trim()));
+            setDescription(e.target.value);
+          }}
           placeholder={isZh ? '技能描述（何时以及如何触发该技能）' : 'Skill description'}
           className="w-full bg-transparent text-xs text-gray-500 outline-none placeholder:text-gray-300"
         />
@@ -505,7 +608,17 @@ export function SkillEditor({
             </div>
           </div>
 
-          {previewMode ? (
+          {activeIsBinary ? (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-gray-500">
+              <FileText className="size-8 text-gray-300" />
+              <div className="font-mono text-gray-700 dark:text-gray-300">{activePath}</div>
+              <div>
+                {isZh
+                  ? `二进制附件（${((activeAttachment?.size || 0) / 1024).toFixed(1)} KB），导出技能包时将无损保留。`
+                  : `Binary attachment (${((activeAttachment?.size || 0) / 1024).toFixed(1)} KB), preserved losslessly on export.`}
+              </div>
+            </div>
+          ) : previewMode ? (
             <div className="min-h-0 flex-1 overflow-auto p-6">
               <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-relaxed text-gray-800 dark:text-gray-200">
                 {activeContent}

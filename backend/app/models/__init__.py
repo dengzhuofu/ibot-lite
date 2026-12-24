@@ -18,6 +18,7 @@ from app.models.chat import (
     ModelConnection,
     ModelGroup,
     ModelRecord,
+    ModelUsageLog,
     ModelVersion,
     SharedChat,
 )
@@ -76,6 +77,7 @@ __all__ = [
     "ModelConnection",
     "ModelGroup",
     "ModelRecord",
+    "ModelUsageLog",
     "ModelVersion",
     "NoteRecord",
     "NotificationRecord",

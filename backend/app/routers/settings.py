@@ -150,6 +150,8 @@ def get_system_settings_defaults() -> dict[str, dict[str, Any]]:
             "embedding_api_base": "",
             "embedding_api_key": "",
             "embedding_model": "local-384",
+            "embedding_query_prefix": "",
+            "embedding_content_prefix": "",
             "embedding_batch_size": 16,
             "async_embedding": True,
             "embedding_concurrent_requests": 4,
@@ -256,7 +258,18 @@ async def get_all_system_settings(
         await db.execute(select(SystemConfig).where(SystemConfig.key.in_(list(defaults.keys()))))
     ).scalars().all()
     stored = {r.key: r.value for r in rows if isinstance(r.value, dict)}
-    return {k: {**defaults[k], **stored.get(k, {})} for k in defaults}
+    merged = {k: {**defaults[k], **stored.get(k, {})} for k in defaults}
+    # Never leak legacy plaintext external_knowledge_sources api_key values
+    integ = merged.get("integrations_settings")
+    if isinstance(integ, dict) and isinstance(integ.get("external_knowledge_sources"), list):
+        sanitized_legacy = []
+        for item in integ["external_knowledge_sources"]:
+            if isinstance(item, dict):
+                clean = {k: v for k, v in item.items() if k != "api_key"}
+                clean["has_api_key"] = bool(item.get("api_key"))
+                sanitized_legacy.append(clean)
+        integ["external_knowledge_sources"] = sanitized_legacy
+    return merged
 
 
 @router.put("/{section}")

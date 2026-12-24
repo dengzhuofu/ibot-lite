@@ -1,4 +1,25 @@
+import { useUiStore } from '@/stores/ui';
+
 export function AppShellSkeleton() {
+  const theme = useUiStore((s) => s.theme);
+
+  if (theme === 'retro-terminal') {
+    return (
+      <div
+        id="ibot-retro-splash"
+        role="status"
+        aria-label="Loading"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black"
+      >
+        <div className="flex items-center gap-3">
+          <span className="retro-dot" />
+          <span className="retro-dot" />
+          <span className="retro-dot" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-dvh w-screen overflow-hidden bg-white dark:bg-gray-900">
       {/* Sidebar skeleton */}

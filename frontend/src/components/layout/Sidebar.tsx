@@ -3,29 +3,22 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Archive,
-  Bell,
-  Calendar,
   Check,
   CheckCheck,
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Clock,
   Copy,
   Download,
   EyeOff,
-  FileText,
   Folder as FolderIcon,
   FolderOpen,
   Hash,
-  Layers,
   MoreHorizontal,
-  PanelLeft,
   Pencil,
   Pin,
   PinOff,
   Plus,
-  Search,
   Share2,
   Sparkles,
   SquarePen,
@@ -33,16 +26,31 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import {
+  AgentGroupSparklesIcon,
+  AutomationsIcon,
+  BellIcon,
+  CalendarIcon,
+  FolderOpenOutlineIcon,
+  FolderOutlineIcon,
+  FolderPlusOutlineIcon,
+  NewChatIcon,
+  NotesIcon,
+  SidebarToggleIcon,
+  WorkspaceIcon,
+} from '@/components/layout/SidebarIcons';
 import { toast } from 'sonner';
 import { notifyUpdated } from '@/utils/notify';
 import {
   api,
+  type AccessGrant,
   type ChatSummary,
   type FolderItem,
   type WebAppGroupItem,
   type WebAppItem,
 } from '@/api/client';
 import { UserMenu } from '@/components/layout/UserMenu';
+import { AccessControlPanel } from '@/components/workspace/AccessControlModal';
 import { WebAppAvatar } from '@/components/workspace/AppsSection';
 import { ConfirmDialog } from '@/components/workspace/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
@@ -110,6 +118,7 @@ export function Sidebar() {
     loadWorkspaceMeta,
     setSearchModalOpen,
     setSelectedModelId,
+    updateChatTitle,
   } = useChatStore();
   const {
     sidebarOpen,
@@ -120,6 +129,7 @@ export function Sidebar() {
     pinnedModelIds,
     togglePinnedModel,
     locale,
+    theme,
     t,
   } = useUiStore();
   const isZh = locale === 'zh-CN';
@@ -163,6 +173,11 @@ export function Sidebar() {
   );
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [dragOverZone, setDragOverZone] = useState<'pinned' | 'chats' | 'agents' | null>(null);
+  const [draggingChat, setDraggingChat] = useState<{
+    id: string;
+    folderId: string | null;
+    pinned: boolean;
+  } | null>(null);
 
   // Portal-anchored menus (chat row, folder row, chats header)
   const [chatMenuState, setChatMenuState] = useState<{
@@ -207,6 +222,99 @@ export function Sidebar() {
 
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [createGroupKind, setCreateGroupKind] = useState<'agent' | 'app' | null>(null);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupDesc, setNewGroupDesc] = useState('');
+  const [newGroupGrants, setNewGroupGrants] = useState<AccessGrant[]>([]);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const groupInputRef = useRef<HTMLInputElement | null>(null);
+
+  const canCreateAgentGroup =
+    user?.role === 'admin' || user?.permissions?.workspace?.models !== false;
+  const canCreateAppGroup =
+    user?.role === 'admin' || user?.permissions?.workspace?.apps !== false;
+
+  const openCreateGroupModal = (kind: 'agent' | 'app') => {
+    setNewGroupName('');
+    setNewGroupDesc('');
+    setNewGroupGrants([]);
+    setCreatingGroup(false);
+    setCreateGroupKind(kind);
+  };
+
+  const closeCreateGroupModal = () => {
+    if (creatingGroup) return;
+    setCreateGroupKind(null);
+    setNewGroupName('');
+    setNewGroupDesc('');
+    setNewGroupGrants([]);
+  };
+
+  useEffect(() => {
+    if (createGroupKind) {
+      requestAnimationFrame(() => groupInputRef.current?.focus());
+    }
+  }, [createGroupKind]);
+
+  const handleCreateSidebarGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newGroupName.trim();
+    if (!trimmed || !createGroupKind || creatingGroup) return;
+    setCreatingGroup(true);
+    try {
+      const isAdminUser = user?.role === 'admin';
+      if (createGroupKind === 'agent') {
+        await api.createModelGroup({
+          name: trimmed,
+          description: newGroupDesc.trim(),
+          position: modelGroups.length,
+          ...(isAdminUser ? { access_grants: newGroupGrants } : {}),
+        });
+        setAgentGroupsExpanded(true);
+        await loadWorkspaceMeta();
+        notifyUpdated(isZh, isZh ? '智能体分组创建成功' : 'Agent group created');
+      } else {
+        await api.createWebAppGroup({
+          name: trimmed,
+          description: newGroupDesc.trim(),
+          position: webAppGroups.length,
+          ...(isAdminUser ? { access_grants: newGroupGrants } : {}),
+        });
+        setAppsExpanded(true);
+        await reloadWebApps();
+        notifyUpdated(isZh, isZh ? 'APP 分组创建成功' : 'APP group created');
+      }
+      setCreateGroupKind(null);
+      setNewGroupName('');
+      setNewGroupDesc('');
+      setNewGroupGrants([]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const openCreateFolderModal = () => {
+    setNewFolderName('');
+    setCreatingFolder(false);
+    setCreateFolderOpen(true);
+  };
+
+  const closeCreateFolderModal = () => {
+    if (creatingFolder) return;
+    setCreateFolderOpen(false);
+    setNewFolderName('');
+  };
+
+  useEffect(() => {
+    if (createFolderOpen) {
+      requestAnimationFrame(() => folderInputRef.current?.focus());
+    }
+  }, [createFolderOpen]);
 
   const resizing = useRef(false);
 
@@ -279,28 +387,21 @@ export function Sidebar() {
         id: 'notes',
         label: t('nav.notes'),
         href: '/notes',
-        icon: FileText,
+        icon: NotesIcon,
         enabled: features?.notes !== false,
       },
       {
         id: 'workspace',
         label: t('nav.workspace'),
         href: '/workspace',
-        icon: Layers,
+        icon: WorkspaceIcon,
         enabled: true,
-      },
-      {
-        id: 'automations',
-        label: t('nav.automations'),
-        href: '/automations',
-        icon: Clock,
-        enabled: features?.automations !== false,
       },
       {
         id: 'calendar',
         label: t('nav.calendar'),
         href: '/calendar',
-        icon: Calendar,
+        icon: CalendarIcon,
         enabled: features?.calendar !== false,
       },
     ],
@@ -375,14 +476,19 @@ export function Sidebar() {
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFolderName.trim()) return;
+    const trimmed = newFolderName.trim();
+    if (!trimmed || creatingFolder) return;
+    setCreatingFolder(true);
     try {
-      await api.createFolder(newFolderName.trim());
+      await api.createFolder(trimmed);
       setCreateFolderOpen(false);
       setNewFolderName('');
+      setFoldersExpanded(true);
       await loadWorkspaceMeta();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreatingFolder(false);
     }
   };
 
@@ -392,9 +498,43 @@ export function Sidebar() {
     if (!next || next === chat.title) return;
     try {
       await api.updateChat(chat.id, { title: next });
+      updateChatTitle(chat.id, next);
       await refreshChats();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const regenerateChatTitle = async (chat: ChatSummary) => {
+    setChatMenuState(null);
+    const tid = toast.loading(isZh ? '正在生成归纳标题…' : 'Generating title…');
+    try {
+      const updated = await api.generateChatTitle(chat.id);
+      updateChatTitle(updated.id, updated.title);
+      toast.success(isZh ? `标题已更新：${updated.title}` : `Title updated: ${updated.title}`, {
+        id: tid,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err), { id: tid });
+    }
+  };
+
+  const regenerateAllChatTitles = async () => {
+    setChatsHeaderMenuPos(null);
+    const tid = toast.loading(isZh ? '正在智能归纳所有对话标题…' : 'Summarizing all chat titles…');
+    try {
+      const res = await api.regenerateChatTitles(40);
+      await refreshChats();
+      const activeUpdated = res.chats.find((c) => c.id === activeChatId);
+      if (activeUpdated) {
+        updateChatTitle(activeUpdated.id, activeUpdated.title);
+      }
+      toast.success(
+        isZh ? `已更新 ${res.updated} 条对话标题` : `Updated ${res.updated} chat titles`,
+        { id: tid }
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err), { id: tid });
     }
   };
 
@@ -453,12 +593,16 @@ export function Sidebar() {
 
   const exportFolderChats = async (folder: FolderItem) => {
     setFolderMenuState(null);
+    const folderChats = chats.filter((c) => c.folder_id === folder.id);
+    if (folderChats.length === 0) {
+      toast(isZh ? '该工作区暂无对话可导出' : 'No chats to export in this workspace');
+      return;
+    }
     try {
-      const folderChats = chats.filter((c) => c.folder_id === folder.id);
       const details = await Promise.all(folderChats.map((c) => api.getChat(c.id)));
-      const safeName = (folder.name || 'folder').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+      const safeName = (folder.name || 'workspace').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
       const blob = new Blob([JSON.stringify(details, null, 2)], { type: 'application/json' });
-      triggerFileDownload(blob, `folder-${safeName}.json`);
+      triggerFileDownload(blob, `workspace-${safeName}.json`);
       toast.success(isZh ? `已导出 ${details.length} 条对话` : `Exported ${details.length} chats`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -519,6 +663,10 @@ export function Sidebar() {
     setChatMenuState(null);
     try {
       await api.updateChat(chatId, { folder_id: folderId });
+      if (folderId) {
+        setFoldersExpanded(true);
+        toggleFolderExpanded(folderId, true);
+      }
       await refreshChats();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -639,6 +787,17 @@ export function Sidebar() {
         draggable={!isRenaming && !selectMode}
         onDragStart={(e) => {
           e.dataTransfer.setData('text/ibot-chat-id', chat.id);
+          e.dataTransfer.effectAllowed = 'move';
+          setDraggingChat({
+            id: chat.id,
+            folderId: chat.folder_id ?? null,
+            pinned: Boolean(chat.pinned),
+          });
+        }}
+        onDragEnd={() => {
+          setDraggingChat(null);
+          setDragOverFolderId(null);
+          setDragOverZone(null);
         }}
         onDoubleClick={() => {
           if (selectMode) return;
@@ -646,7 +805,7 @@ export function Sidebar() {
           setRenameValue(chat.title);
         }}
         data-active={selected ? 'true' : undefined}
-        className={`group relative flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-[0.875rem] leading-5 transition ${
+        className={`group relative flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-[0.9375rem] leading-5 transition ${
           isChecked
             ? 'bg-[#0e385f]/[0.08] text-gray-950 dark:bg-[#2a689e]/20 dark:text-white'
             : selected
@@ -664,7 +823,7 @@ export function Sidebar() {
               if (e.key === 'Enter') submitRenameChat(chat);
               if (e.key === 'Escape') setRenamingChatId(null);
             }}
-            className="w-full rounded-md bg-black/[0.04] px-1.5 py-0.5 text-[0.875rem] outline-none dark:bg-white/[0.08]"
+            className="w-full rounded-md bg-black/[0.04] px-1.5 py-0.5 text-[0.9375rem] outline-none dark:bg-white/[0.08]"
           />
         ) : selectMode ? (
           <button
@@ -693,7 +852,7 @@ export function Sidebar() {
               {chat.title || t('chat.newChat')}
             </Link>
 
-            <span className="ml-2 shrink-0 text-[0.625rem] text-gray-400 group-hover:hidden dark:text-gray-500">
+            <span className="ml-2 shrink-0 text-[11px] text-gray-400 group-hover:hidden dark:text-gray-500">
               {formatCompactTimeAgo(chat.updated_at || chat.created_at)}
             </span>
 
@@ -748,13 +907,18 @@ export function Sidebar() {
               title={t('nav.openSidebar')}
               className="group relative flex size-8.5 items-center justify-center rounded-lg transition hover:bg-gray-100 dark:hover:bg-gray-900"
             >
-              <img
-                src="/ibot-avatar.png"
-                alt="iBot"
-                className="sidebar-new-chat-icon size-5.5 group-hover:hidden"
-                draggable={false}
+              {theme !== 'retro-terminal' && (
+                <img
+                  src="/ibot-avatar.png"
+                  alt="iBot"
+                  className="sidebar-new-chat-icon size-5.5 group-hover:hidden"
+                  draggable={false}
+                />
+              )}
+              <SidebarToggleIcon
+                className={`size-[17px] ${theme === 'retro-terminal' ? 'block' : 'hidden group-hover:block'}`}
+                strokeWidth={1.5}
               />
-              <PanelLeft className="hidden size-4 group-hover:block" strokeWidth={1.5} />
               {unreadNotifications > 0 && (
                 <span className="absolute top-1 right-1 size-2 rounded-full bg-red-500" />
               )}
@@ -767,19 +931,25 @@ export function Sidebar() {
                 navigate('/');
               }}
               title={t('nav.newChat')}
-              className="flex size-8 items-center justify-center rounded-lg transition hover:bg-gray-100 dark:hover:bg-gray-900"
+              className="flex size-8 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-900 dark:hover:text-white"
             >
-              <SquarePen className="size-4" strokeWidth={1.5} />
+              <NewChatIcon className="size-[17px]" strokeWidth={1.5} />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setSearchModalOpen(true)}
-              title={t('nav.search')}
-              className="flex size-8 items-center justify-center rounded-lg transition hover:bg-gray-100 dark:hover:bg-gray-900"
-            >
-              <Search className="size-4" strokeWidth={1.5} />
-            </button>
+            {features?.automations !== false && (
+              <Link
+                to="/automations"
+                title={t('nav.automations')}
+                data-active={isActiveRoute('/automations') ? 'true' : undefined}
+                className={`flex size-8 items-center justify-center rounded-lg text-gray-600 transition dark:text-gray-300 ${
+                  isActiveRoute('/automations')
+                    ? 'selected bg-black/[0.045] text-gray-900 dark:bg-white/[0.08] dark:text-white'
+                    : 'hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-900 dark:hover:text-white'
+                }`}
+              >
+                <AutomationsIcon className="size-[17px]" strokeWidth={1.5} />
+              </Link>
+            )}
 
             {visiblePinnedNav.map((item) => {
               const Icon = item.icon;
@@ -790,13 +960,13 @@ export function Sidebar() {
                   to={item.href}
                   title={item.label}
                   data-active={active ? 'true' : undefined}
-                  className={`flex size-8 items-center justify-center rounded-lg transition ${
+                  className={`flex size-8 items-center justify-center rounded-lg text-gray-600 transition dark:text-gray-300 ${
                     active
-                      ? 'selected bg-black/[0.045] dark:bg-white/[0.08]'
-                      : 'hover:bg-gray-100 dark:hover:bg-gray-900'
+                      ? 'selected bg-black/[0.045] text-gray-900 dark:bg-white/[0.08] dark:text-white'
+                      : 'hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-900 dark:hover:text-white'
                   }`}
                 >
-                  <Icon className="size-4" strokeWidth={1.5} />
+                  <Icon className="size-[17px]" strokeWidth={1.5} />
                 </Link>
               );
             })}
@@ -849,15 +1019,16 @@ export function Sidebar() {
                 <button
                   type="button"
                   title={t('nav.notifications')}
+                  aria-label={t('nav.notifications')}
                   onClick={() => {
                     setInboxOpen((v) => !v);
                     refreshNotifications();
                   }}
-                  className="relative flex size-8 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-white"
+                  className="relative flex size-7.5 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-white"
                 >
-                  <Bell className="size-4" strokeWidth={1.5} />
+                  <BellIcon className="size-[17px]" strokeWidth={1.5} />
                   {unreadNotifications > 0 && (
-                    <span className="absolute top-1 right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-medium text-white">
+                    <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-medium text-white">
                       {unreadNotifications > 9 ? '9+' : unreadNotifications}
                     </span>
                   )}
@@ -866,9 +1037,10 @@ export function Sidebar() {
                   type="button"
                   onClick={toggleSidebar}
                   title={t('nav.closeSidebar')}
-                  className="flex size-8 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-white"
+                  aria-label={t('nav.closeSidebar')}
+                  className="flex size-7.5 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-white"
                 >
-                  <PanelLeft className="size-4" strokeWidth={1.5} />
+                  <SidebarToggleIcon className="size-[17px]" strokeWidth={1.5} />
                 </button>
               </div>
 
@@ -933,19 +1105,31 @@ export function Sidebar() {
                 }}
                 className="flex w-full items-center space-x-2.5 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-gray-100 dark:hover:bg-gray-900"
               >
-                <SquarePen className="size-4 shrink-0" strokeWidth={1.5} />
+                <NewChatIcon
+                  className="size-[18px] shrink-0 text-gray-600 dark:text-gray-300"
+                  strokeWidth={1.5}
+                />
                 <span className="text-[0.9375rem] leading-5">{t('nav.newChat')}</span>
               </button>
 
-              <button
-                id="sidebar-search-button"
-                type="button"
-                onClick={() => setSearchModalOpen(true)}
-                className="flex w-full items-center space-x-2.5 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-gray-100 dark:hover:bg-gray-900"
-              >
-                <Search className="size-4 shrink-0" strokeWidth={1.5} />
-                <span className="text-[0.9375rem] leading-5">{t('nav.search')}</span>
-              </button>
+              {features?.automations !== false && (
+                <Link
+                  id="sidebar-automations-button"
+                  to="/automations"
+                  data-active={isActiveRoute('/automations') ? 'true' : undefined}
+                  className={`flex items-center space-x-2.5 rounded-xl px-2.5 py-1.5 transition ${
+                    isActiveRoute('/automations')
+                      ? 'selected bg-black/[0.035] dark:bg-white/[0.045]'
+                      : 'hover:bg-gray-100 dark:hover:bg-gray-900'
+                  }`}
+                >
+                  <AutomationsIcon
+                    className="size-[18px] shrink-0 text-gray-600 dark:text-gray-300"
+                    strokeWidth={1.5}
+                  />
+                  <span className="text-[0.9375rem] leading-5">{t('nav.automations')}</span>
+                </Link>
+              )}
 
               {visiblePinnedNav.map((item) => {
                 const Icon = item.icon;
@@ -962,7 +1146,10 @@ export function Sidebar() {
                         : 'hover:bg-gray-100 dark:hover:bg-gray-900'
                     }`}
                   >
-                    <Icon className="size-4 shrink-0" strokeWidth={1.5} />
+                    <Icon
+                      className="size-[18px] shrink-0 text-gray-600 dark:text-gray-300"
+                      strokeWidth={1.5}
+                    />
                     <span className="text-[0.9375rem] leading-5">{item.label}</span>
                   </Link>
                 );
@@ -1014,9 +1201,15 @@ export function Sidebar() {
                   <button
                     type="button"
                     onClick={() => setAgentsExpanded((v) => !v)}
-                    className="flex w-full items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 transition hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+                    className="group/sec flex w-full items-center gap-1 px-2 py-1 text-left text-[13px] font-normal text-gray-400 transition hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
                   >
                     <span>{t('nav.agents')}</span>
+                    <ChevronRight
+                      className={`size-3 shrink-0 opacity-0 transition-all duration-150 group-hover/sec:opacity-100 ${
+                        agentsExpanded ? 'rotate-90' : ''
+                      }`}
+                      strokeWidth={1.75}
+                    />
                   </button>
                   {agentsExpanded && (
                     <div className="mt-0.5 space-y-0.5">
@@ -1040,7 +1233,7 @@ export function Sidebar() {
                                 newChat();
                                 navigate('/');
                               }}
-                              className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[0.875rem]"
+                              className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[0.9375rem]"
                             >
                               <img
                                 src={agent.profile_image_url || '/ibot-avatar.png'}
@@ -1072,16 +1265,32 @@ export function Sidebar() {
               )}
 
               {/* Agent Groups (with drag-to-group, drag-to-reorder & group menu) */}
-              {modelGroups.length > 0 && (
+              {(modelGroups.length > 0 || canCreateAgentGroup) && (
                 <div>
-                  <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
+                  <div className="group/sec flex items-center justify-between px-2 py-1 text-[13px] font-normal text-gray-400 dark:text-gray-500">
                     <button
                       type="button"
                       onClick={() => setAgentGroupsExpanded((v) => !v)}
-                      className="hover:text-gray-600 dark:hover:text-gray-300"
+                      className="flex min-w-0 flex-1 items-center gap-1 text-left transition hover:text-gray-600 dark:hover:text-gray-300"
                     >
-                      {t('nav.agentGroups')}
+                      <span>{t('nav.agentGroups')}</span>
+                      <ChevronRight
+                        className={`size-3 shrink-0 opacity-0 transition-all duration-150 group-hover/sec:opacity-100 ${
+                          agentGroupsExpanded ? 'rotate-90' : ''
+                        }`}
+                        strokeWidth={1.75}
+                      />
                     </button>
+                    {canCreateAgentGroup && (
+                      <button
+                        type="button"
+                        onClick={() => openCreateGroupModal('agent')}
+                        title={isZh ? '新建智能体分组' : 'New Agent Group'}
+                        className="rounded p-0.5 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900 dark:hover:text-gray-200"
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    )}
                   </div>
                   {agentGroupsExpanded && (
                     <div className="mt-0.5 space-y-1.5">
@@ -1155,20 +1364,26 @@ export function Sidebar() {
                                 : ''
                             }`}
                           >
-                            <div className="group/sbg relative flex items-center justify-between gap-1 rounded-xl px-2 py-1 text-[0.8125rem] font-medium text-gray-800 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
+                            <div className="group/sbg relative flex items-center justify-between gap-1 rounded-xl px-2 py-1.5 text-[0.9375rem] font-normal text-gray-800 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
                               <button
                                 type="button"
                                 onClick={() => toggleGroupCollapsed(menuKey)}
-                                className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
                               >
-                                <ChevronRight
-                                  className={`size-3 shrink-0 text-gray-400 transition-transform duration-150 ${
-                                    collapsedGroupKeys[menuKey] ? '' : 'rotate-90'
-                                  }`}
-                                />
-                                <Sparkles className="size-3 shrink-0 text-gray-400" />
+                                <span className="relative flex size-4 shrink-0 items-center justify-center text-gray-400">
+                                  <AgentGroupSparklesIcon
+                                    className="size-4 transition-opacity duration-150 group-hover/sbg:opacity-0"
+                                    strokeWidth={1.5}
+                                  />
+                                  <ChevronRight
+                                    className={`absolute size-3.5 text-gray-500 opacity-0 transition-all duration-150 group-hover/sbg:opacity-100 dark:text-gray-400 ${
+                                      collapsedGroupKeys[menuKey] ? '' : 'rotate-90'
+                                    }`}
+                                    strokeWidth={1.75}
+                                  />
+                                </span>
                                 <span className="truncate">{grp.name}</span>
-                                <span className="text-[10px] font-normal text-gray-400">
+                                <span className="text-xs font-normal text-gray-400">
                                   {groupModels.length}
                                 </span>
                               </button>
@@ -1187,7 +1402,7 @@ export function Sidebar() {
                               {sbGroupMenuKey === menuKey && (
                                 <div
                                   onMouseDown={(e) => e.stopPropagation()}
-                                  className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-xs shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]"
+                                  className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-[13px] shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]"
                                 >
                                   <button
                                     type="button"
@@ -1239,7 +1454,7 @@ export function Sidebar() {
                                       newChat();
                                       navigate('/');
                                     }}
-                                    className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[0.8125rem] text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-900"
+                                    className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[0.875rem] text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-900"
                                   >
                                     <img
                                       src={m.profile_image_url || '/ibot-avatar.png'}
@@ -1262,22 +1477,30 @@ export function Sidebar() {
               {/* Embedded Enterprise APPs Section (per-user in_sidebar, favicon, drag reorder/group) */}
               {features?.apps !== false && (
               <div>
-                <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
+                <div className="group/sec flex items-center justify-between px-2 py-1 text-[13px] font-normal text-gray-400 dark:text-gray-500">
                   <button
                     type="button"
                     onClick={() => setAppsExpanded((v) => !v)}
-                    className="hover:text-gray-600 dark:hover:text-gray-300"
+                    className="flex min-w-0 flex-1 items-center gap-1 text-left transition hover:text-gray-600 dark:hover:text-gray-300"
                   >
-                    APP
+                    <span>APP</span>
+                    <ChevronRight
+                      className={`size-3 shrink-0 opacity-0 transition-all duration-150 group-hover/sec:opacity-100 ${
+                        appsExpanded ? 'rotate-90' : ''
+                      }`}
+                      strokeWidth={1.75}
+                    />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/workspace/apps')}
-                    title="Manage APPs"
-                    className="rounded p-0.5 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900"
-                  >
-                    <Plus className="size-3.5" />
-                  </button>
+                  {canCreateAppGroup && (
+                    <button
+                      type="button"
+                      onClick={() => openCreateGroupModal('app')}
+                      title={isZh ? '新建 APP 分组' : 'New APP Group'}
+                      className="rounded p-0.5 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900 dark:hover:text-gray-200"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  )}
                 </div>
                 {appsExpanded && (
                   <div className="mt-0.5 space-y-1">
@@ -1288,8 +1511,8 @@ export function Sidebar() {
                           a.is_active &&
                           (a.in_sidebar ?? a.show_in_sidebar)
                       );
-                      if (groupApps.length === 0) return null;
                       const canEditGrp = user?.role === 'admin' || grp.write_access;
+                      if (groupApps.length === 0 && !canEditGrp) return null;
                       const menuKey = `ag:${grp.id}`;
                       return (
                         <div
@@ -1338,20 +1561,26 @@ export function Sidebar() {
                               : ''
                           }`}
                         >
-                          <div className="group/sbag relative flex items-center justify-between gap-1 rounded-xl px-2 py-1 text-[0.8125rem] font-medium text-gray-800 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
+                          <div className="group/sbag relative flex items-center justify-between gap-1 rounded-xl px-2 py-1.5 text-[0.9375rem] font-normal text-gray-800 transition hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-900">
                             <button
                               type="button"
                               onClick={() => toggleGroupCollapsed(menuKey)}
-                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
                             >
-                              <ChevronRight
-                                className={`size-3 shrink-0 text-gray-400 transition-transform duration-150 ${
-                                  collapsedGroupKeys[menuKey] ? '' : 'rotate-90'
-                                }`}
-                              />
-                              <FolderIcon className="size-3.5 shrink-0 text-gray-400" />
+                              <span className="relative flex size-4 shrink-0 items-center justify-center text-gray-400">
+                                <FolderOutlineIcon
+                                  className="size-3.5 transition-opacity duration-150 group-hover/sbag:opacity-0"
+                                  strokeWidth={1.5}
+                                />
+                                <ChevronRight
+                                  className={`absolute size-3.5 text-gray-500 opacity-0 transition-all duration-150 group-hover/sbag:opacity-100 dark:text-gray-400 ${
+                                    collapsedGroupKeys[menuKey] ? '' : 'rotate-90'
+                                  }`}
+                                  strokeWidth={1.75}
+                                />
+                              </span>
                               <span className="truncate">{grp.name}</span>
-                              <span className="text-[10px] font-normal text-gray-400">
+                              <span className="text-xs font-normal text-gray-400">
                                 {groupApps.length}
                               </span>
                             </button>
@@ -1370,7 +1599,7 @@ export function Sidebar() {
                             {sbGroupMenuKey === menuKey && (
                               <div
                                 onMouseDown={(e) => e.stopPropagation()}
-                                className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-xs shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]"
+                                className="absolute right-1 top-full z-50 mt-0.5 w-36 rounded-xl bg-white p-1 text-[13px] shadow-lg ring-1 ring-black/[0.06] dark:bg-[#232327] dark:ring-white/[0.08]"
                               >
                                 <button
                                   type="button"
@@ -1427,7 +1656,7 @@ export function Sidebar() {
                                   <Link
                                     to={`/apps/${a.id}`}
                                     data-active={active ? 'true' : undefined}
-                                    className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-[0.8125rem]"
+                                    className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-[0.875rem]"
                                   >
                                     <WebAppAvatar name={a.name} url={a.url} className="size-4 rounded-md" textClassName="text-[9px]" />
                                     <span className="truncate">{a.name}</span>
@@ -1478,7 +1707,7 @@ export function Sidebar() {
                             <Link
                               to={`/apps/${a.id}`}
                               data-active={active ? 'true' : undefined}
-                              className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-[0.8125rem]"
+                              className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-[0.9375rem]"
                             >
                               <WebAppAvatar name={a.name} url={a.url} className="size-4 rounded-md" textClassName="text-[9px]" />
                               <span className="truncate">{a.name}</span>
@@ -1505,13 +1734,19 @@ export function Sidebar() {
               {/* Channels */}
               {features?.channels !== false && (
               <div>
-                <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
+                <div className="group/sec flex items-center justify-between px-2 py-1 text-[13px] font-normal text-gray-400 dark:text-gray-500">
                   <button
                     type="button"
                     onClick={() => setChannelsExpanded((v) => !v)}
-                    className="hover:text-gray-600 dark:hover:text-gray-300"
+                    className="flex min-w-0 flex-1 items-center gap-1 text-left transition hover:text-gray-600 dark:hover:text-gray-300"
                   >
-                    {t('nav.channels')}
+                    <span>{t('nav.channels')}</span>
+                    <ChevronRight
+                      className={`size-3 shrink-0 opacity-0 transition-all duration-150 group-hover/sec:opacity-100 ${
+                        channelsExpanded ? 'rotate-90' : ''
+                      }`}
+                      strokeWidth={1.75}
+                    />
                   </button>
                   <button
                     type="button"
@@ -1531,7 +1766,7 @@ export function Sidebar() {
                           key={ch.id}
                           to={`/channels/${ch.id}`}
                           data-active={active ? 'true' : undefined}
-                          className={`flex items-center gap-2 rounded-xl px-2 py-1.5 text-[0.875rem] transition ${
+                          className={`flex items-center gap-2 rounded-xl px-2 py-1.5 text-[0.9375rem] transition ${
                             active
                               ? 'selected bg-black/[0.035] dark:bg-white/[0.045]'
                               : 'hover:bg-gray-100 dark:hover:bg-gray-900'
@@ -1550,21 +1785,27 @@ export function Sidebar() {
               {/* Folders */}
               {features?.folders !== false && (
               <div>
-                <div className="flex items-center justify-between px-2 py-1 text-xs font-normal text-gray-400 dark:text-gray-500">
+                <div className="group/sec flex items-center justify-between px-2 py-1 text-[13px] font-normal text-gray-400 dark:text-gray-500">
                   <button
                     type="button"
                     onClick={() => setFoldersExpanded((v) => !v)}
-                    className="hover:text-gray-600 dark:hover:text-gray-300"
+                    className="flex min-w-0 flex-1 items-center gap-1 text-left transition hover:text-gray-600 dark:hover:text-gray-300"
                   >
-                    {t('nav.folders')}
+                    <span>{t('nav.folders')}</span>
+                    <ChevronRight
+                      className={`size-3 shrink-0 opacity-0 transition-all duration-150 group-hover/sec:opacity-100 ${
+                        foldersExpanded ? 'rotate-90' : ''
+                      }`}
+                      strokeWidth={1.75}
+                    />
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCreateFolderOpen(true)}
-                    title={isZh ? '新建文件夹' : 'Create Folder'}
-                    className="rounded p-0.5 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900"
+                    onClick={openCreateFolderModal}
+                    title={isZh ? '新建工作区' : 'New Workspace'}
+                    className="rounded p-0.5 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-900 dark:hover:text-gray-200"
                   >
-                    <Plus className="size-3.5" />
+                    <FolderPlusOutlineIcon className="size-4" strokeWidth={1.5} />
                   </button>
                 </div>
                 {foldersExpanded && (
@@ -1575,28 +1816,37 @@ export function Sidebar() {
                       const isRenamingFolder = renamingFolderId === folder.id;
                       const isFolderMenuOpen = folderMenuState?.folder.id === folder.id;
                       return (
-                        <div key={folder.id}>
-                          <div
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setDragOverFolderId(folder.id);
-                            }}
-                            onDragLeave={() => setDragOverFolderId(null)}
-                            onDrop={async (e) => {
-                              e.preventDefault();
-                              setDragOverFolderId(null);
-                              const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
-                              if (droppedChatId) {
-                                await moveChatToFolder(droppedChatId, folder.id);
-                                toggleFolderExpanded(folder.id, true);
-                              }
-                            }}
-                            className={`group flex items-center justify-between rounded-xl px-2 py-1.5 text-[0.875rem] transition ${
-                              dragOverFolderId === folder.id
-                                ? 'bg-[#0e385f]/[0.08] ring-1 ring-[#0e385f]/25 dark:bg-[#2a689e]/20'
-                                : 'hover:bg-gray-100 dark:hover:bg-gray-900'
-                            }`}
-                          >
+                        <div
+                          key={folder.id}
+                          onDragOver={(e) => {
+                            if (!e.dataTransfer.types.includes('text/ibot-chat-id')) return;
+                            if (draggingChat?.folderId === folder.id) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverFolderId !== folder.id) setDragOverFolderId(folder.id);
+                          }}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                              setDragOverFolderId((curr) => (curr === folder.id ? null : curr));
+                            }
+                          }}
+                          onDrop={async (e) => {
+                            const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
+                            if (!droppedChatId) return;
+                            e.preventDefault();
+                            setDragOverFolderId(null);
+                            setDraggingChat(null);
+                            if (draggingChat?.folderId === folder.id) return;
+                            await moveChatToFolder(droppedChatId, folder.id);
+                            toggleFolderExpanded(folder.id, true);
+                          }}
+                          className={`rounded-xl transition ${
+                            dragOverFolderId === folder.id
+                              ? 'bg-[#0e385f]/[0.07] ring-1 ring-[#0e385f]/25 dark:bg-[#2a689e]/20 dark:ring-[#5ba4e5]/30'
+                              : ''
+                          }`}
+                        >
+                          <div className="group flex items-center justify-between rounded-xl px-2 py-1.5 text-[0.9375rem] transition hover:bg-gray-100 dark:hover:bg-gray-900">
                             {isRenamingFolder ? (
                               <input
                                 autoFocus
@@ -1607,7 +1857,7 @@ export function Sidebar() {
                                   if (e.key === 'Enter') submitRenameFolder(folder);
                                   if (e.key === 'Escape') setRenamingFolderId(null);
                                 }}
-                                className="w-full rounded-md bg-black/[0.04] px-1.5 py-0.5 text-[0.875rem] outline-none dark:bg-white/[0.08]"
+                                className="w-full rounded-md bg-black/[0.04] px-1.5 py-0.5 text-[0.9375rem] outline-none dark:bg-white/[0.08]"
                               />
                             ) : (
                               <>
@@ -1621,13 +1871,19 @@ export function Sidebar() {
                                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                                 >
                                   {open ? (
-                                    <FolderOpen className="size-3.5 shrink-0 opacity-70" />
+                                    <FolderOpenOutlineIcon
+                                      className="size-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                      strokeWidth={1.5}
+                                    />
                                   ) : (
-                                    <FolderIcon className="size-3.5 shrink-0 opacity-70" />
+                                    <FolderOutlineIcon
+                                      className="size-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                      strokeWidth={1.5}
+                                    />
                                   )}
                                   <span className="truncate">{folder.name}</span>
                                   {folderChats.length > 0 && (
-                                    <span className="text-[10px] text-gray-400">
+                                    <span className="text-xs text-gray-400">
                                       {folderChats.length}
                                     </span>
                                   )}
@@ -1654,7 +1910,7 @@ export function Sidebar() {
                                     setChatsHeaderMenuPos(null);
                                     setFolderMenuState({ folder, top, left });
                                   }}
-                                  aria-label={isZh ? '文件夹选项' : 'Folder options'}
+                                  aria-label={isZh ? '工作区选项' : 'Workspace options'}
                                   className={`ml-1 items-center justify-center rounded-md p-0.5 text-gray-400 hover:text-gray-900 dark:hover:text-white ${
                                     isFolderMenuOpen ? 'flex' : 'hidden group-hover:flex'
                                   }`}
@@ -1665,12 +1921,12 @@ export function Sidebar() {
                             )}
                           </div>
                           {open && (
-                            <div className="ml-3 space-y-0.5 border-s border-gray-100 pl-1.5 dark:border-gray-900">
+                            <div className="ml-4 space-y-0.5">
                               {folderChats.length > 0 ? (
                                 folderChats.map(renderChatRow)
                               ) : (
-                                <div className="px-2 py-1 text-[11px] text-gray-400">
-                                  {isZh ? '拖入对话至此文件夹' : 'Drop chats here'}
+                                <div className="px-2 py-1 text-xs text-gray-400">
+                                  {isZh ? '拖入对话至此工作区' : 'Drop chats here'}
                                 </div>
                               )}
                             </div>
@@ -1684,32 +1940,48 @@ export function Sidebar() {
               )}
 
               {/* Chats */}
-              <div>
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOverZone('chats');
-                  }}
-                  onDragLeave={() => setDragOverZone((z) => (z === 'chats' ? null : z))}
-                  onDrop={async (e) => {
-                    e.preventDefault();
-                    setDragOverZone(null);
-                    const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
-                    if (droppedChatId) {
-                      await api.updateChat(droppedChatId, { pinned: false, folder_id: null });
-                      await refreshChats();
-                    }
-                  }}
-                  className={`flex items-center justify-between rounded-lg px-2 py-1 text-xs font-normal text-gray-400 transition dark:text-gray-500 ${
-                    dragOverZone === 'chats' ? 'bg-[#0e385f]/[0.08] text-[#0e385f]' : ''
-                  }`}
-                >
+              <div
+                onDragOver={(e) => {
+                  if (!e.dataTransfer.types.includes('text/ibot-chat-id')) return;
+                  if (draggingChat && !draggingChat.folderId && !draggingChat.pinned) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverZone !== 'chats') setDragOverZone('chats');
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setDragOverZone((z) => (z === 'chats' ? null : z));
+                  }
+                }}
+                onDrop={async (e) => {
+                  const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
+                  if (!droppedChatId) return;
+                  e.preventDefault();
+                  setDragOverZone(null);
+                  setDraggingChat(null);
+                  if (draggingChat && !draggingChat.folderId && !draggingChat.pinned) return;
+                  await api.updateChat(droppedChatId, { pinned: false, folder_id: null });
+                  await refreshChats();
+                }}
+                className={`min-h-[84px] rounded-xl transition ${
+                  dragOverZone === 'chats'
+                    ? 'bg-[#0e385f]/[0.06] ring-1 ring-[#0e385f]/20 dark:bg-[#2a689e]/15 dark:ring-[#5ba4e5]/25'
+                    : ''
+                }`}
+              >
+                <div className="group/sec flex items-center justify-between rounded-lg px-2 py-1 text-[13px] font-normal text-gray-400 transition dark:text-gray-500">
                   <button
                     type="button"
                     onClick={() => setChatsExpanded((v) => !v)}
-                    className="hover:text-gray-600 dark:hover:text-gray-300"
+                    className="flex min-w-0 flex-1 items-center gap-1 text-left transition hover:text-gray-600 dark:hover:text-gray-300"
                   >
-                    {t('nav.chats')}
+                    <span>{t('nav.chats')}</span>
+                    <ChevronRight
+                      className={`size-3 shrink-0 opacity-0 transition-all duration-150 group-hover/sec:opacity-100 ${
+                        chatsExpanded ? 'rotate-90' : ''
+                      }`}
+                      strokeWidth={1.75}
+                    />
                   </button>
                   <button
                     type="button"
@@ -1742,24 +2014,32 @@ export function Sidebar() {
                           dragOverZone === 'pinned' ? 'bg-[#0e385f]/[0.07] ring-1 ring-[#0e385f]/25' : ''
                         }`}
                         onDragOver={(e) => {
+                          if (!e.dataTransfer.types.includes('text/ibot-chat-id')) return;
                           e.preventDefault();
-                          setDragOverZone('pinned');
+                          e.stopPropagation();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverZone !== 'pinned') setDragOverZone('pinned');
                         }}
-                        onDragLeave={() => setDragOverZone((z) => (z === 'pinned' ? null : z))}
-                        onDrop={async (e) => {
-                          e.preventDefault();
-                          setDragOverZone(null);
-                          const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
-                          if (droppedChatId) {
-                            await api.updateChat(droppedChatId, { pinned: true });
-                            await refreshChats();
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDragOverZone((z) => (z === 'pinned' ? null : z));
                           }
+                        }}
+                        onDrop={async (e) => {
+                          const droppedChatId = e.dataTransfer.getData('text/ibot-chat-id');
+                          if (!droppedChatId) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDragOverZone(null);
+                          setDraggingChat(null);
+                          await api.updateChat(droppedChatId, { pinned: true });
+                          await refreshChats();
                         }}
                       >
                         <button
                           type="button"
                           onClick={() => setPinnedExpanded((v) => !v)}
-                          className="flex items-center gap-1.5 px-2 py-1 text-xs text-gray-500"
+                          className="flex items-center gap-1.5 px-2 py-1 text-[13px] text-gray-500"
                         >
                           {pinnedExpanded ? (
                             <ChevronDown className="size-3" />
@@ -1769,7 +2049,7 @@ export function Sidebar() {
                           <span>{t('nav.pinned')}</span>
                         </button>
                         {pinnedExpanded && (
-                          <div className="ml-3 space-y-0.5 border-s border-gray-100 pl-1 dark:border-gray-900">
+                          <div className="ml-3 space-y-0.5">
                             {pinnedChats.map(renderChatRow)}
                           </div>
                         )}
@@ -1779,7 +2059,7 @@ export function Sidebar() {
                     {groupedChatBuckets.map((bucket, idx) => (
                       <div key={bucket.key}>
                         <h3
-                          className={`w-full pl-2.5 text-xs font-normal text-gray-500 dark:text-gray-500 ${
+                          className={`w-full pl-2.5 text-[13px] font-normal text-gray-500 dark:text-gray-500 ${
                             idx === 0 ? 'pt-0.5' : 'pt-3'
                           } pb-1`}
                         >
@@ -1875,7 +2155,7 @@ export function Sidebar() {
           <div
             onMouseDown={(e) => e.stopPropagation()}
             style={{ position: 'fixed', top: chatMenuState.top, left: chatMenuState.left, zIndex: 10060 }}
-            className="w-48 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
+            className="w-48 rounded-2xl bg-white p-1.5 text-[13px] text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
           >
             <button
               type="button"
@@ -1938,6 +2218,15 @@ export function Sidebar() {
               <span>{t('chat.rename')}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => regenerateChatTitle(chatMenuState.chat)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Sparkles className="size-3.5 shrink-0" />
+              <span>{isZh ? 'AI 生成标题' : 'Generate Title'}</span>
+            </button>
+
             <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
 
             <button
@@ -1975,7 +2264,7 @@ export function Sidebar() {
                 >
                   <span className="flex items-center gap-2">
                     <FolderIcon className="size-3.5 shrink-0" />
-                    <span>{isZh ? '移动到文件夹' : 'Move to folder'}</span>
+                    <span>{isZh ? '移动到工作区' : 'Move to workspace'}</span>
                   </span>
                   <ChevronRight
                     className={`size-3 text-gray-400 transition-transform ${
@@ -1992,7 +2281,7 @@ export function Sidebar() {
                         className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[11.5px] text-gray-500 hover:bg-black/[0.04] dark:text-gray-400 dark:hover:bg-white/[0.06]"
                       >
                         <FolderOpen className="size-3 shrink-0" />
-                        <span className="truncate">{isZh ? '移出文件夹' : 'Remove from folder'}</span>
+                        <span className="truncate">{isZh ? '移出工作区' : 'Remove from workspace'}</span>
                       </button>
                     )}
                     {folders.map((f) => (
@@ -2047,7 +2336,7 @@ export function Sidebar() {
               left: folderMenuState.left,
               zIndex: 10060,
             }}
-            className="w-44 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
+            className="w-44 rounded-2xl bg-white p-1.5 text-[13px] text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
           >
             <button
               type="button"
@@ -2055,7 +2344,7 @@ export function Sidebar() {
               className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
             >
               <SquarePen className="size-3.5 shrink-0" />
-              <span>{isZh ? '在此新建对话' : 'New Chat in Folder'}</span>
+              <span>{isZh ? '在此新建对话' : 'New Chat Here'}</span>
             </button>
             <button
               type="button"
@@ -2076,7 +2365,7 @@ export function Sidebar() {
               className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
             >
               <Download className="size-3.5 shrink-0" />
-              <span>{isZh ? '导出文件夹对话' : 'Export Chats'}</span>
+              <span>{isZh ? '导出对话' : 'Export Chats'}</span>
             </button>
             <div className="my-1 h-px bg-black/[0.05] dark:bg-white/[0.07]" />
             <button
@@ -2085,13 +2374,13 @@ export function Sidebar() {
                 const target = folderMenuState.folder;
                 setFolderMenuState(null);
                 setConfirmState({
-                  title: isZh ? '删除文件夹' : 'Delete Folder',
+                  title: isZh ? '删除工作区' : 'Delete Workspace',
                   message: isZh
-                    ? `确定删除文件夹“${target.name}”？其中的对话将保留在对话列表中。`
-                    : `Delete folder "${target.name}"? Chats inside will remain in your chat list.`,
+                    ? `确定删除工作区“${target.name}”？其中的对话将保留在对话列表中。`
+                    : `Delete workspace "${target.name}"? Chats inside will remain in your chat list.`,
                   onConfirm: async () => {
                     await api.deleteFolder(target.id);
-                    await loadWorkspaceMeta();
+                    await Promise.all([loadWorkspaceMeta(), refreshChats()]);
                   },
                 });
               }}
@@ -2115,7 +2404,7 @@ export function Sidebar() {
               left: chatsHeaderMenuPos.left,
               zIndex: 10060,
             }}
-            className="w-44 rounded-2xl bg-white p-1.5 text-xs text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
+            className="w-44 rounded-2xl bg-white p-1.5 text-[13px] text-gray-800 shadow-[0_14px_38px_-8px_rgba(14,56,95,0.22)] ring-1 ring-black/[0.06] dark:bg-[#232327] dark:text-gray-100 dark:ring-white/[0.08]"
           >
             <button
               type="button"
@@ -2142,14 +2431,22 @@ export function Sidebar() {
                 type="button"
                 onClick={() => {
                   setChatsHeaderMenuPos(null);
-                  setCreateFolderOpen(true);
+                  openCreateFolderModal();
                 }}
                 className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
               >
                 <FolderIcon className="size-3.5 shrink-0" />
-                <span>{isZh ? '新建文件夹' : 'New Folder'}</span>
+                <span>{isZh ? '新建工作区' : 'New Workspace'}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={regenerateAllChatTitles}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            >
+              <Sparkles className="size-3.5 shrink-0" />
+              <span>{isZh ? '智能归纳标题' : 'Summarize Titles'}</span>
+            </button>
             <button
               type="button"
               onClick={exportAllChats}
@@ -2226,30 +2523,159 @@ export function Sidebar() {
         </form>
       </Modal>
 
-      {/* Create Folder Modal */}
+      {/* Create Agent / APP Group Modal */}
+      <Modal
+        open={Boolean(createGroupKind)}
+        onClose={closeCreateGroupModal}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCreateSidebarGroup} className="pt-3 pb-3.5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-[15px] font-medium tracking-tight text-gray-900 dark:text-gray-100">
+              {createGroupKind === 'agent'
+                ? isZh
+                  ? '新建智能体分组'
+                  : 'New Agent Group'
+                : isZh
+                  ? '新建 APP 分组'
+                  : 'New APP Group'}
+            </h2>
+            <button
+              type="button"
+              onClick={closeCreateGroupModal}
+              aria-label={isZh ? '关闭' : 'Close'}
+              className="-mr-1 flex size-7 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+            >
+              <X className="size-4" strokeWidth={1.75} />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <input
+              ref={groupInputRef}
+              required
+              maxLength={60}
+              autoComplete="off"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder={
+                createGroupKind === 'agent'
+                  ? isZh
+                    ? '输入智能体分组名称'
+                    : 'Enter agent group name'
+                  : isZh
+                    ? '输入 APP 分组名称'
+                    : 'Enter APP group name'
+              }
+              aria-label={isZh ? '分组名称' : 'Group name'}
+              className="h-9 w-full rounded-lg bg-black/[0.045] px-3 text-[13.5px] text-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:bg-black/[0.07] dark:bg-white/[0.06] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:bg-white/[0.09]"
+            />
+
+            <textarea
+              rows={2}
+              maxLength={200}
+              value={newGroupDesc}
+              onChange={(e) => setNewGroupDesc(e.target.value)}
+              placeholder={isZh ? '描述（可选）' : 'Description (optional)'}
+              aria-label={isZh ? '分组描述' : 'Group description'}
+              className="w-full resize-none rounded-lg bg-black/[0.045] px-3 py-2 text-[13px] text-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:bg-black/[0.07] dark:bg-white/[0.06] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:bg-white/[0.09]"
+            />
+
+            {user?.role === 'admin' && (
+              <AccessControlPanel
+                accessGrants={newGroupGrants}
+                onChange={setNewGroupGrants}
+                share={true}
+                sharePublic={true}
+                allowWriteRole={createGroupKind === 'agent'}
+                allowPublicWrite={false}
+                readLabel={createGroupKind === 'app' ? (isZh ? '可使用' : 'Use') : undefined}
+                isZh={isZh}
+              />
+            )}
+          </div>
+
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={creatingGroup}
+              onClick={closeCreateGroupModal}
+              className="h-8 cursor-pointer rounded-lg px-3.5 text-[13px] text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
+            >
+              {t('settings.cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={!newGroupName.trim() || creatingGroup}
+              className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg bg-[#0e385f] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#0a2a47] disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400 dark:bg-[#2a689e] dark:hover:bg-[#3579b5] dark:disabled:bg-white/[0.07] dark:disabled:text-gray-500"
+            >
+              {creatingGroup
+                ? isZh
+                  ? '创建中…'
+                  : 'Creating…'
+                : isZh
+                  ? '创建'
+                  : 'Create'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Create Workspace Modal */}
       <Modal
         open={createFolderOpen}
-        onClose={() => setCreateFolderOpen(false)}
-        title={t('nav.folders')}
-        maxWidthClass="max-w-sm"
+        onClose={closeCreateFolderModal}
+        maxWidthClass="max-w-[380px]"
       >
-        <form onSubmit={handleCreateFolder} className="space-y-4 py-1">
-          <div>
-            <label className="mb-1 block text-xs text-gray-500">Folder Name</label>
-            <input
-              required
-              autoFocus
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              placeholder="e.g. Project Docs"
-              className="h-9 w-full rounded-xl bg-black/[0.04] transition-colors focus:bg-black/[0.06] dark:bg-white/[0.06] dark:focus:bg-white/[0.09] px-3 text-sm outline-none"
-            />
+        <form id="create-folder-form" onSubmit={handleCreateFolder} className="pt-3 pb-3.5">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-[15px] font-medium tracking-tight text-gray-900 dark:text-gray-100">
+              {isZh ? '新建工作区' : 'New Workspace'}
+            </h2>
+            <button
+              type="button"
+              onClick={closeCreateFolderModal}
+              aria-label={isZh ? '关闭' : 'Close'}
+              className="-mr-1 flex size-7 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+            >
+              <X className="size-4" strokeWidth={1.75} />
+            </button>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <SecondaryPillButton type="button" onClick={() => setCreateFolderOpen(false)}>
+
+          <input
+            ref={folderInputRef}
+            required
+            maxLength={60}
+            autoComplete="off"
+            value={newFolderName}
+            onChange={(e) => setNewFolderName(e.target.value)}
+            placeholder={isZh ? '输入工作区名称' : 'Enter workspace name'}
+            aria-label={isZh ? '工作区名称' : 'Workspace name'}
+            className="h-9 w-full rounded-lg bg-black/[0.045] px-3 text-[13.5px] text-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:bg-black/[0.07] dark:bg-white/[0.06] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:bg-white/[0.09]"
+          />
+
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={creatingFolder}
+              onClick={closeCreateFolderModal}
+              className="h-8 cursor-pointer rounded-lg px-3.5 text-[13px] text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-gray-100"
+            >
               {t('settings.cancel')}
-            </SecondaryPillButton>
-            <PrimaryPillButton type="submit">Create</PrimaryPillButton>
+            </button>
+            <button
+              type="submit"
+              disabled={!newFolderName.trim() || creatingFolder}
+              className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg bg-[#0e385f] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#0a2a47] disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400 dark:bg-[#2a689e] dark:hover:bg-[#3579b5] dark:disabled:bg-white/[0.07] dark:disabled:text-gray-500"
+            >
+              {creatingFolder
+                ? isZh
+                  ? '创建中…'
+                  : 'Creating…'
+                : isZh
+                  ? '创建'
+                  : 'Create'}
+            </button>
           </div>
         </form>
       </Modal>

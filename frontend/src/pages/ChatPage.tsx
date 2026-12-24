@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { api, streamChatCompletion, type ChatMessageItem } from '@/api/client';
 import { ChatNavbar } from '@/components/chat/ChatNavbar';
 import { ChatTelemetryBar } from '@/components/chat/ChatTelemetryBar';
+import { FilePreviewPanel } from '@/components/chat/FilePreviewPanel';
 import { MessageInput, type AttachmentItem } from '@/components/chat/MessageInput';
 import { Messages } from '@/components/chat/Messages';
 import { Placeholder } from '@/components/chat/Placeholder';
@@ -98,6 +99,8 @@ export function ChatPage() {
     setMessages,
     setActiveChatMeta,
     refreshChats,
+    previewTarget,
+    closePreview,
   } = useChatStore();
   const { config } = useAuthStore();
   const { temporaryChat, setTemporaryChat, locale, t } = useUiStore();
@@ -114,6 +117,7 @@ export function ChatPage() {
   const [selectedToolIds, setSelectedToolIds] = useState<string[]>([]);
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [scrolledUp, setScrolledUp] = useState(false);
   const [layoutTree, setLayoutTree] = useState<SplitNode>({
     type: 'leaf',
@@ -123,6 +127,7 @@ export function ChatPage() {
   const [focusedPaneId, setFocusedPaneId] = useState<string>('primary');
 
   const abortRef = useRef<AbortController | null>(null);
+  const dragCounterRef = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const paneCounterRef = useRef(1);
@@ -245,7 +250,11 @@ export function ChatPage() {
 
     const tempUserId = `u-${Date.now()}`;
     const tempAssistantId = `a-${Date.now()}`;
-    const historySnapshot = messages.map((m) => ({ role: m.role, content: m.content }));
+    const historySnapshot = messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+      ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
+    }));
     const currentAttachments = [...attachments];
 
     const userBubble: ChatMessageItem = {
@@ -320,9 +329,73 @@ export function ChatPage() {
           );
         } else if (ev.type === 'reasoning') {
           setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== realAssistantId) return m;
+              const nextReasoning = (m.reasoning || '') + ev.content;
+              if (!ev.id) {
+                return { ...m, reasoning: nextReasoning };
+              }
+              const existing = m.status_history || [];
+              const idx = existing.findIndex((s) => s.id === ev.id);
+              const nextHistory =
+                idx >= 0
+                  ? existing.map((s, i) =>
+                      i === idx ? { ...s, content: (s.content || '') + ev.content } : s
+                    )
+                  : [
+                      ...existing,
+                      {
+                        id: ev.id,
+                        action: 'thinking',
+                        step: ev.step,
+                        description: '思考过程',
+                        content: ev.content,
+                        done: false,
+                      },
+                    ];
+              return { ...m, reasoning: nextReasoning, status_history: nextHistory };
+            })
+          );
+        } else if (ev.type === 'status') {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== realAssistantId) return m;
+              const existing = m.status_history || [];
+              const sid = ev.status.id;
+              if (sid) {
+                const idx = existing.findIndex((s) => s.id === sid);
+                if (idx >= 0) {
+                  return {
+                    ...m,
+                    status_history: existing.map((s, i) => (i === idx ? ev.status : s)),
+                  };
+                }
+              }
+              return { ...m, status_history: [...existing, ev.status] };
+            })
+          );
+        } else if (ev.type === 'sources') {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === realAssistantId ? { ...m, sources: ev.sources } : m))
+          );
+        } else if (ev.type === 'tool_call') {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== realAssistantId) return m;
+              const existing = m.tool_calls || [];
+              const idx = existing.findIndex((t) => t.id === ev.tool_call.id);
+              const nextCalls =
+                idx >= 0
+                  ? existing.map((t, i) => (i === idx ? { ...t, ...ev.tool_call } : t))
+                  : [...existing, ev.tool_call];
+              return { ...m, tool_calls: nextCalls };
+            })
+          );
+        } else if (ev.type === 'files') {
+          setMessages((prev) =>
             prev.map((m) =>
               m.id === realAssistantId
-                ? { ...m, reasoning: (m.reasoning || '') + ev.content }
+                ? { ...m, attachments: ev.files }
                 : m
             )
           );
@@ -346,7 +419,20 @@ export function ChatPage() {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === realAssistantId
-                ? { ...m, done: true, usage: ev.usage || m.usage, sources: ev.sources || m.sources }
+                ? {
+                    ...m,
+                    done: true,
+                    usage: ev.usage || m.usage,
+                    sources: ev.sources || m.sources,
+                    tool_calls:
+                      ev.tool_calls && ev.tool_calls.length > 0 ? ev.tool_calls : m.tool_calls,
+                    status_history:
+                      ev.status_history && ev.status_history.length > 0
+                        ? ev.status_history
+                        : m.status_history,
+                    attachments:
+                      ev.attachments && ev.attachments.length > 0 ? ev.attachments : m.attachments,
+                  }
                 : m
             )
           );
@@ -416,6 +502,7 @@ export function ChatPage() {
     onToggleWebSearch: () => setWebSearch((v) => !v),
     webEngine,
     onChangeWebEngine: setWebEngine,
+    isDraggingFiles: draggingFiles,
   };
 
   const renderPrimaryPane = (leafId: string) => (
@@ -447,6 +534,32 @@ export function ChatPage() {
 
       <div
         id="chat-pane"
+        onDragEnter={(e) => {
+          if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+          e.preventDefault();
+          dragCounterRef.current += 1;
+          setDraggingFiles(true);
+        }}
+        onDragOver={(e) => {
+          if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }}
+        onDragLeave={(e) => {
+          if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+          e.preventDefault();
+          dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+          if (dragCounterRef.current === 0) setDraggingFiles(false);
+        }}
+        onDrop={(e) => {
+          if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+          e.preventDefault();
+          dragCounterRef.current = 0;
+          setDraggingFiles(false);
+          if (e.dataTransfer.files?.length) {
+            void handleUploadFiles(e.dataTransfer.files);
+          }
+        }}
         className="relative z-10 flex min-h-0 flex-auto flex-col overflow-hidden border-t border-black/[0.045] bg-white md:rounded-tl-2xl md:border-l dark:border-white/[0.06] dark:bg-gray-900"
       >
         {messages.length === 0 ? (
@@ -560,12 +673,55 @@ export function ChatPage() {
     );
   };
 
+  const [previewWidthPct, setPreviewWidthPct] = useState(46);
+
+  const startPreviewResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const container = e.currentTarget.parentElement;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: PointerEvent) => {
+      const rightPx = rect.right - ev.clientX;
+      const pct = Math.max(26, Math.min(70, (rightPx / rect.width) * 100));
+      setPreviewWidthPct(pct);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   return (
     <div
       data-chat-chrome=""
       className="relative flex h-full min-h-0 w-full overflow-hidden bg-gray-50 dark:bg-gray-950"
     >
-      {renderSplitNode(layoutTree)}
+      <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+        {renderSplitNode(layoutTree)}
+      </div>
+
+      {previewTarget && (
+        <>
+          <div
+            onPointerDown={startPreviewResize}
+            role="separator"
+            aria-orientation="vertical"
+            className="w-1 shrink-0 cursor-col-resize bg-black/[0.06] transition-colors hover:bg-[#0e385f]/40 dark:bg-white/[0.08] dark:hover:bg-[#2a689e]/60"
+          />
+          <div
+            style={{ width: `${previewWidthPct}%` }}
+            className="flex h-full min-h-0 min-w-[320px] shrink-0 overflow-hidden border-l border-black/[0.05] dark:border-white/[0.07]"
+          >
+            <FilePreviewPanel
+              target={previewTarget}
+              isZh={isZh}
+              onClose={closePreview}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

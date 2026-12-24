@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_operation_log
 from app.core.database import get_db
 from app.core.security import get_admin_user, get_verified_user
-from app.models.auth import GroupMember, User, UserGroup
+from app.models.auth import GroupMember, SystemConfig, User, UserGroup
 from app.models.base import epoch_now
 from app.schemas.auth import (
     GroupCreateRequest,
@@ -19,6 +19,80 @@ from app.schemas.auth import (
 )
 
 router = APIRouter()
+
+DEFAULT_USER_PERMISSIONS: dict[str, dict[str, bool]] = {
+    "workspace": {
+        "models": True,
+        "knowledge": True,
+        "prompts": True,
+        "skills": True,
+        "apps": True,
+        "tools": False,
+    },
+    "sharing": {
+        "models": True,
+        "knowledge": True,
+        "prompts": True,
+        "skills": True,
+        "apps": False,
+        "tools": False,
+        "public_models": False,
+        "public_knowledge": False,
+        "public_prompts": False,
+        "public_skills": False,
+        "public_apps": False,
+        "public_tools": False,
+    },
+    "chat": {
+        "file_upload": True,
+        "web_search": True,
+        "temporary": True,
+    },
+}
+
+
+@router.get("/default-permissions")
+async def get_default_permissions(
+    _admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(select(SystemConfig).where(SystemConfig.key == "default_user_permissions"))
+    ).scalar_one_or_none()
+    if row and isinstance(row.value, dict):
+        return row.value
+    return DEFAULT_USER_PERMISSIONS
+
+
+@router.put("/default-permissions")
+async def update_default_permissions(
+    body: dict,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    now = epoch_now()
+    row = (
+        await db.execute(select(SystemConfig).where(SystemConfig.key == "default_user_permissions"))
+    ).scalar_one_or_none()
+    if row is None:
+        db.add(SystemConfig(key="default_user_permissions", value=body, updated_at=now))
+    else:
+        row.value = body
+        row.updated_at = now
+    await record_operation_log(
+        db,
+        request=request,
+        user_id=admin.id,
+        user_email=admin.email,
+        category="update",
+        module="groups",
+        action="groups.default_permissions_updated",
+        summary="Updated default user permissions",
+        detail=body,
+    )
+    await db.commit()
+    return body
 
 
 async def _serialize_group(db: AsyncSession, group: UserGroup) -> GroupResponse:
@@ -131,7 +205,29 @@ async def update_group(
     if body.description is not None:
         group.description = body.description.strip()
     if body.parent_group_id is not None:
-        group.parent_group_id = body.parent_group_id or None
+        next_parent = body.parent_group_id or None
+        if next_parent == group_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A group cannot be its own parent.",
+            )
+        if next_parent:
+            # Guard against ancestor cycles
+            all_groups = {
+                g.id: g.parent_group_id
+                for g in (await db.execute(select(UserGroup))).scalars().all()
+            }
+            cursor: str | None = next_parent
+            visited: set[str] = {group_id}
+            while cursor:
+                if cursor in visited:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Cyclic parent group hierarchy is not allowed.",
+                    )
+                visited.add(cursor)
+                cursor = all_groups.get(cursor)
+        group.parent_group_id = next_parent
     if body.permissions is not None:
         group.permissions = body.permissions
     group.updated_at = epoch_now()
